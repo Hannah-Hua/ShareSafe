@@ -1,0 +1,51 @@
+# ShareSafe
+
+會議螢幕分享的即時敏感資訊遮蔽工具(PoC)。擷取單一視窗 → 本機 OCR → 規則比對 → 遮蔽後輸出到獨立的「分享視窗」,Google Meet 只分享這個視窗。
+
+## 開始
+
+1. 用 Xcode 開啟 `ShareSafe.xcodeproj`,執行 `ShareSafe` scheme(需要 macOS 14+)。
+2. **簽章**:Target → Signing & Capabilities → Team 選你自己的(免費 Apple ID 即可)。
+   用預設的 ad-hoc 簽章,每次重新編譯後「螢幕錄製」權限都會失效,需要重新授權。
+3. 第一次執行按「授權螢幕錄製」,授權後**重新開啟 App**。
+4. 選一個視窗 → 開始 → 會跳出「ShareSafe 分享視窗」,第一張驗證完成前是全黑(fail-closed)。
+5. 每幀的處理紀錄寫在 `~/Library/Application Support/ShareSafe/metrics-*.csv`。
+
+> 不要把 build 輸出放在桌面或 iCloud 同步的資料夾底下(codesign 會因延伸屬性失敗)。
+> 在 Xcode 裡執行不會有這個問題;用 `xcodebuild` 請加 `-derivedDataPath` 指到桌面以外的位置。
+
+## 目前狀態:M1 骨架
+
+擷取 → 整幀 OCR → 遮蔽 → 輸出已串起來(整幀閘門,OCR 完成才輸出)。
+標示 `TODO` 的地方是各人要接手的部分。
+
+## 目錄與分工
+
+| 路徑 | 內容 | 負責 |
+|---|---|---|
+| `ShareSafe/Capture/` | ScreenCaptureKit 擷取 | A |
+| `ShareSafe/Render/` | Compositor、輸出視窗 | A |
+| `ShareSafe/Metrics/` | CSV 指標 | A |
+| `ShareSafe/Pipeline/MotionEstimator.swift` | 捲動位移估計 | A(拆分後) |
+| `ShareSafe/Pipeline/OCRService.swift` | Vision OCR | B |
+| `ShareSafe/Pipeline/Detector.swift` | 正規式與關鍵字 | B |
+| `Tools/` | 測試資料產生器 | B |
+| `ShareSafe/Pipeline/FrameGate.swift` | fail-closed 狀態機 | C |
+| `ShareSafe/Pipeline/CoverageMap.swift` | 已驗證區域地圖 | C |
+| `Tools/` | 洩漏檢查器 | C |
+| `ShareSafe/Core/Models.swift` | 共用型別與介面約定(三人共同維護) | 全員 |
+
+## 座標約定
+
+全專案統一:**像素、左上角原點**。Vision(左下角、normalized)只在 `OCRService` 轉換,CoreImage(左下角)只在 `Compositor` 轉換。
+
+## 里程碑
+
+- **M1(D3–5)**:整幀閘門,Meet 可分享。← 骨架已到這裡
+- **M2(D8–10)**:dirtyRects 局部 OCR、捲動位移與覆蓋、凍結回退。
+- D11–12:測試矩陣與洩漏檢查;D13–14:報告與 demo。
+
+## Tools/(待建立)
+
+- `generate_test_data.py`:用 openpyxl + Faker(zh_TW) 產生虛構客戶 Excel、終端機 log。
+- `leak_checker.py`:`ffmpeg` 切幀後,對每張圖 OCR + 規則比對,統計洩漏。
