@@ -45,7 +45,11 @@
 - **M2(D8–10)**:dirtyRects 局部 OCR、捲動位移與覆蓋、凍結回退。
 - D11–12:測試矩陣與洩漏檢查;D13–14:報告與 demo。
 
-## Tools/(待建立)
+## Tools/
 
-- `generate_test_data.py`:用 openpyxl + Faker(zh_TW) 產生虛構客戶 Excel、終端機 log。
-- `leak_checker.py`:`ffmpeg` 切幀後,對每張圖 OCR + 規則比對,統計洩漏。
+測試用工具,不屬於 App、不會被 Xcode 編譯。流程:產生測資 → 用 ShareSafe 遮蔽並錄下觀眾端畫面 → 洩漏檢查器逐格 OCR 比對。
+
+- `generate_test_data.py`:產生虛構客戶 Excel、終端機 log、答案清單 `ground_truth.json`、自訂關鍵字 `keywords.txt`,輸出到 `Tools/out/`(已 gitignore)。子指令 `all` / `excel` / `log` / `stream`,相同 `--seed` 結果相同。
+- `leak_checker.py`:`ffmpeg` 切幀後,對每張圖 OCR + 與答案清單比對,統計洩漏,報告輸出到 `Tools/out/leak_report/<label>/`。規則刻意獨立於 App 的 `Detector`。先用 `--label baseline` 對未遮蔽的錄影校準檢查器本身。需要 `ffmpeg` 與 `swiftc`。
+- `vision_ocr.swift`:檢查器使用的獨立 Vision OCR 小工具,由 `leak_checker.py` 自動編譯。
+- `Tools/.venv/`:本機 Python 虛擬環境(已 gitignore)。

@@ -7,3 +7,4 @@ xcuserdata/
 __pycache__/
 *.pyc
 Tools/out/
+Tools/.venv/
