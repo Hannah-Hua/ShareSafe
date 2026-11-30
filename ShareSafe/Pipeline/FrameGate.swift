@@ -55,6 +55,9 @@ actor FrameGate {
 
     private func process(_ frame: CapturedFrame) async {
         let t0 = CFAbsoluteTimeGetCurrent()
+        let size = frame.size
+        let width = Int(size.width)
+        let height = Int(size.height)
         do {
             let lines = try await ocr.recognize(frame.buffer, roi: nil)
             let t1 = CFAbsoluteTimeGetCurrent()
@@ -63,11 +66,13 @@ actor FrameGate {
             hasPresented = true
             let t2 = CFAbsoluteTimeGetCurrent()
             metrics.log(seq: frame.seq, state: GateState.frozen.rawValue,
+                        width: width, height: height,
                         ocrMs: (t1 - t0) * 1000, totalMs: (t2 - t0) * 1000,
                         masks: boxes.count, note: "")
         } catch {
             // fail-closed:失敗就什麼都不送
             metrics.log(seq: frame.seq, state: GateState.frozen.rawValue,
+                        width: width, height: height,
                         ocrMs: (CFAbsoluteTimeGetCurrent() - t0) * 1000, totalMs: 0,
                         masks: 0, note: "OCR error: \(error.localizedDescription)")
         }

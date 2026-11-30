@@ -8,6 +8,7 @@ final class AppModel: ObservableObject {
     @Published var windows: [SCWindow] = []
     @Published var selectedWindowID: CGWindowID?
     @Published var keywordsText = ""
+    @Published var captureScale: CGFloat = 2
     @Published var status = "尚未開始"
     @Published var running = false
     @Published var hasPermission = CGPreflightScreenCaptureAccess()
@@ -59,9 +60,10 @@ final class AppModel: ObservableObject {
 
         do {
             presenter.open(size: window.frame.size)
+            capture.captureScale = captureScale
             try await capture.start(window: window)
             running = true
-            status = "執行中,CSV:\(metrics.fileURL?.path ?? "-")"
+            status = "執行中(\(Int(captureScale))x),CSV:\(metrics.fileURL?.path ?? "-")"
         } catch {
             presenter.close()
             let ns = error as NSError
