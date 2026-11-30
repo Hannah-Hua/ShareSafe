@@ -15,15 +15,15 @@ final class MetricsLogger: @unchecked Sendable {
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
         let url = dir.appendingPathComponent("metrics-\(stamp).csv")
-        fm.createFile(atPath: url.path, contents: Data("time,seq,state,ocr_ms,total_ms,masks,note\n".utf8))
+        fm.createFile(atPath: url.path, contents: Data("time,seq,state,width,height,ocr_ms,total_ms,masks,note\n".utf8))
         handle = try? FileHandle(forWritingTo: url)
         handle?.seekToEndOfFile()
         fileURL = url
     }
 
-    func log(seq: UInt64, state: String, ocrMs: Double, totalMs: Double, masks: Int, note: String) {
-        let line = String(format: "%.3f,%llu,%@,%.1f,%.1f,%d,\"%@\"\n",
-                          Date().timeIntervalSince1970, seq, state, ocrMs, totalMs, masks,
+    func log(seq: UInt64, state: String, width: Int, height: Int, ocrMs: Double, totalMs: Double, masks: Int, note: String) {
+        let line = String(format: "%.3f,%llu,%@,%d,%d,%.1f,%.1f,%d,\"%@\"\n",
+                          Date().timeIntervalSince1970, seq, state, width, height, ocrMs, totalMs, masks,
                           note.replacingOccurrences(of: "\"", with: "'"))
         lock.lock(); defer { lock.unlock() }
         handle?.write(Data(line.utf8))

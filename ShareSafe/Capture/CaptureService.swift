@@ -7,8 +7,9 @@ import ScreenCaptureKit
 final class CaptureService: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
 
     /// 擷取倍率:1 = 以「點」為單位的解析度(OCR 較快);2 = retina 原生(小字較清楚)。
-    /// TODO(A):實測後決定預設值,並寫進報告。
-    var captureScale: CGFloat = 1
+    /// 現在由 AppModel 在每次 start() 前從 UI 選的值帶入,不用改程式碼重新編譯就能切換測試。
+    /// 實測後預設選 2x:小字清楚很多,OCR 耗時只多 15–20%,可接受(詳見分工表「決定 captureScale 要用多少」結論)。
+    var captureScale: CGFloat = 2
 
     var onFrame: (@Sendable (CapturedFrame) -> Void)?
     var onStop: (@Sendable (Error?) -> Void)?
@@ -70,7 +71,8 @@ final class CaptureService: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
               let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer)
         else { return }
 
-        // TODO(A):確認 dirtyRects 的座標原點與單位(預期是 buffer 像素、左上角),必要時在這裡轉換。
+        // 實測(單一視窗擷取,1x/2x 皆同):只要內容有變,dirtyRects 一律回報整張畫面,
+        // 不會給局部範圍,所以無法判斷原點方向,M2 也不能靠它找變動區域,要自己比對前後幀。
         var dirty: [CGRect] = []
         if let arr = info[.dirtyRects] as? [[String: Any]] {
             dirty = arr.compactMap { CGRect(dictionaryRepresentation: $0 as CFDictionary) }

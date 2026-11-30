@@ -24,6 +24,13 @@ struct ContentView: View {
                     .disabled(model.running)
             }
 
+            Picker("擷取倍率", selection: $model.captureScale) {
+                Text("1x(較快)").tag(CGFloat(1))
+                Text("2x(較清楚)").tag(CGFloat(2))
+            }
+            .pickerStyle(.segmented)
+            .disabled(model.running)
+
             VStack(alignment: .leading, spacing: 4) {
                 Text("自訂關鍵字(逗號或換行分隔,例如客戶名、專案代號)").font(.caption)
                 TextEditor(text: $model.keywordsText)
