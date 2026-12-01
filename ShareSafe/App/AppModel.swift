@@ -117,7 +117,8 @@ final class AppModel: ObservableObject {
         }
         running = true
         target = name
-        status = "執行中(\(Int(captureScale))x),CSV:\(metrics.fileURL?.path ?? "-")"
+        status = "執行中"
+        print("ShareSafe metrics CSV:", metrics.fileURL?.path ?? "-")
     }
 
     func stop() async {
