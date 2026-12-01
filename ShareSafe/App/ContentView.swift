@@ -9,19 +9,24 @@ struct ContentView: View {
             Text("ShareSafe").font(.title2.bold())
 
             if !model.hasPermission {
-                Button("授權螢幕錄製") { model.requestPermission() }
+                HStack {
+                    Button("授權螢幕錄製") { model.requestPermission() }
+                    Text("保護整個螢幕時需要").font(.caption).foregroundStyle(.secondary)
+                }
             }
 
-            HStack {
-                Picker("要保護的視窗", selection: $model.selectedWindowID) {
-                    ForEach(model.windows, id: \.windowID) { w in
-                        Text("\(w.owningApplication?.applicationName ?? "?") — \(w.title ?? "")")
-                            .tag(Optional(w.windowID))
-                    }
+            if model.running {
+                HStack(spacing: 8) {
+                    Circle().fill(.green).frame(width: 8, height: 8)
+                    Text("正在保護:\(model.target ?? "")").lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Button("更換畫面…") { model.chooseContent() }
+                    Button("停止保護") { Task { await model.stop() } }
                 }
-                .disabled(model.running)
-                Button("重新整理") { Task { await model.refreshWindows() } }
-                    .disabled(model.running)
+            } else {
+                Button("開始保護…") { model.chooseContent() }
+                    .keyboardShortcut(.defaultAction)
+                    .controlSize(.large)
             }
 
             Picker("擷取倍率", selection: $model.captureScale) {
@@ -39,20 +44,17 @@ struct ContentView: View {
                     .disabled(model.running)
             }
 
-            HStack {
-                Button(model.running ? "停止" : "開始") {
-                    Task { model.running ? await model.stop() : await model.start() }
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(!model.running && model.selectedWindowID == nil)
-                Spacer()
-            }
-
             Text(model.status).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             Spacer()
         }
         .padding(16)
         .frame(minWidth: 460, minHeight: 320)
-        .task { await model.refreshWindows() }
+        .alert("要讓 ShareSafe 保護你的螢幕嗎?", isPresented: $model.askingMode) {
+            Button("保護視窗") { model.pick(.window) }
+            Button("保護整個螢幕") { model.pick(.display) }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("你可以保護整個螢幕或視窗。遮好的畫面會出現在「ShareSafe 分享視窗」,請在會議中分享那個視窗。")
+        }
     }
 }

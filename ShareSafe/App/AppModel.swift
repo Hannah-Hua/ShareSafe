@@ -2,42 +2,70 @@ import AppKit
 import ScreenCaptureKit
 import SwiftUI
 
-/// 把 擷取 → FrameGate → 輸出視窗 接起來。
+/// 把 系統選擇器 → 擷取 → FrameGate → 輸出視窗 接起來。
+/// 流程跟 Google Meet 一樣:先問要保護視窗還是整個螢幕 → 系統選擇器在真實畫面上點選 → 立刻開始。
 @MainActor
 final class AppModel: ObservableObject {
-    @Published var windows: [SCWindow] = []
-    @Published var selectedWindowID: CGWindowID?
     @Published var keywordsText = ""
     @Published var captureScale: CGFloat = 2
     @Published var status = "尚未開始"
     @Published var running = false
+    /// 目前保護的對象,例如「Excel — 客戶名單.xlsx」或「整個螢幕」
+    @Published var target: String?
+    /// 「要保護視窗還是整個螢幕?」對話框
+    @Published var askingMode = false
     @Published var hasPermission = CGPreflightScreenCaptureAccess()
 
     private let capture = CaptureService()
     private let presenter = OutputPresenter()
+    private let picker = SharingPicker()
     private var gate: FrameGate?
+
+    init() {
+        picker.onPick = { [weak self] filter in Task { await self?.apply(filter) } }
+        picker.onCancel = { [weak self] in
+            guard let self, !self.running else { return }
+            self.status = "已取消選擇"
+        }
+        picker.onError = { [weak self] error in self?.status = "選擇器無法開啟:\(error.localizedDescription)" }
+    }
 
     func requestPermission() {
         hasPermission = CGRequestScreenCaptureAccess()
         if !hasPermission { status = "請到「系統設定 → 隱私權與安全性 → 螢幕錄製」允許 ShareSafe,然後重新開啟 App" }
     }
 
-    func refreshWindows() async {
-        hasPermission = CGPreflightScreenCaptureAccess()
-        guard hasPermission else { status = "尚未取得螢幕錄製權限"; return }
+    /// 按「開始保護」或「更換畫面」:先問模式
+    func chooseContent() {
+        askingMode = true
+    }
+
+    /// 對話框選完模式後,打開系統選擇器
+    func pick(_ style: SCShareableContentStyle) {
+        status = style == .display ? "請選擇要保護的螢幕" : "請在畫面上移到要保護的視窗,按「共享此視窗」"
+        picker.present(style)
+    }
+
+    private func apply(_ picked: SCContentFilter) async {
         do {
-            windows = try await CaptureService.availableWindows()
-            if selectedWindowID == nil || !windows.contains(where: { $0.windowID == selectedWindowID }) {
-                selectedWindowID = windows.first?.windowID
+            let filter = try await CaptureService.protectedFilter(from: picked)
+            let name = CaptureService.describe(picked)
+            if running {
+                try await capture.update(filter: filter)
+                presenter.resize(for: picked.contentRect.size)
+                target = name
+                status = "已切換,正在保護:\(name)"
+            } else {
+                try await start(filter: filter, size: picked.contentRect.size, name: name)
             }
         } catch {
-            status = "列出視窗失敗:\(error.localizedDescription)"
+            let ns = error as NSError
+            status = "啟動失敗:\(error.localizedDescription)(\(ns.domain) \(ns.code))"
+            print("ShareSafe start failed:", ns)
         }
     }
 
-    func start() async {
-        guard let window = windows.first(where: { $0.windowID == selectedWindowID }) else { return }
-
+    private func start(filter: SCContentFilter, size: CGSize, name: String) async throws {
         let keywords = keywordsText
             .split(whereSeparator: { ",，\n".contains($0) })
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -54,29 +82,31 @@ final class AppModel: ObservableObject {
         capture.onStop = { [weak self] error in
             Task { @MainActor in
                 self?.running = false
+                self?.target = nil
                 self?.status = error.map { "擷取中斷:\($0.localizedDescription)" } ?? "已停止"
             }
         }
 
+        presenter.open(size: size)
+        capture.captureScale = captureScale
         do {
-            presenter.open(size: window.frame.size)
-            capture.captureScale = captureScale
-            try await capture.start(window: window)
-            running = true
-            status = "執行中(\(Int(captureScale))x),CSV:\(metrics.fileURL?.path ?? "-")"
+            try await capture.start(filter: filter)
         } catch {
             presenter.close()
-            let ns = error as NSError
-            status = "啟動失敗:\(error.localizedDescription)(\(ns.domain) \(ns.code))"
-            print("ShareSafe start failed:", ns)
+            throw error
         }
+        running = true
+        target = name
+        status = "執行中(\(Int(captureScale))x),CSV:\(metrics.fileURL?.path ?? "-")"
     }
 
     func stop() async {
         await capture.stop()
         presenter.close()
+        picker.deactivate()
         gate = nil
         running = false
+        target = nil
         status = "已停止"
     }
 }

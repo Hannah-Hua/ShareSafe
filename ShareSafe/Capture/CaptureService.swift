@@ -3,7 +3,7 @@ import CoreVideo
 import Foundation
 import ScreenCaptureKit
 
-/// 【負責人 A】用 ScreenCaptureKit 擷取單一視窗,轉成 CapturedFrame 往下送。
+/// 【負責人 A】用 ScreenCaptureKit 擷取使用者在系統選擇器選的視窗或整個螢幕,轉成 CapturedFrame 往下送。
 final class CaptureService: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
 
     /// 擷取倍率:1 = 以「點」為單位的解析度(OCR 較快);2 = retina 原生(小字較清楚)。
@@ -18,38 +18,69 @@ final class CaptureService: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     private var seq: UInt64 = 0
     private let queue = DispatchQueue(label: "sharesafe.capture", qos: .userInteractive)
 
-    // MARK: 視窗列表
+    // MARK: 選定的內容
 
-    static func availableWindows() async throws -> [SCWindow] {
-        let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
-        let me = Bundle.main.bundleIdentifier
-        return content.windows.filter {
-            $0.frame.width > 100 && $0.frame.height > 100
-                && ($0.title ?? "").isEmpty == false
-                && $0.owningApplication != nil
-                && $0.owningApplication?.bundleIdentifier != me
+    /// 系統選擇器選「整個螢幕」時,改成「同一個螢幕、但排除 ShareSafe 自己的視窗」,
+    /// 否則分享視窗會拍到自己,變成無限鏡像。選視窗時原樣使用。
+    static func protectedFilter(from picked: SCContentFilter) async throws -> SCContentFilter {
+        guard picked.style == .display else { return picked }
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        var display: SCDisplay?
+        if #available(macOS 15.2, *), let id = picked.includedDisplays.first?.displayID {
+            display = content.displays.first { $0.displayID == id }
         }
+        let size = picked.contentRect.size
+        display = display
+            ?? content.displays.first { CGFloat($0.width) == size.width && CGFloat($0.height) == size.height }
+            ?? content.displays.first
+        guard let display else { throw CaptureError.noDisplay }
+        let me = content.applications.filter { $0.bundleIdentifier == Bundle.main.bundleIdentifier }
+        return SCContentFilter(display: display, excludingApplications: me, exceptingWindows: [])
     }
 
-    // MARK: 開始 / 停止
+    /// 給使用者看的名稱,例如「Excel — 客戶名單.xlsx」或「整個螢幕」
+    static func describe(_ filter: SCContentFilter) -> String {
+        if filter.style == .display { return "整個螢幕" }
+        if #available(macOS 15.2, *), let w = filter.includedWindows.first {
+            return [w.owningApplication?.applicationName, w.title].compactMap { $0 }.filter { !$0.isEmpty }
+                .joined(separator: " — ")
+        }
+        return "所選視窗"
+    }
 
-    func start(window: SCWindow) async throws {
+    enum CaptureError: LocalizedError {
+        case noDisplay
+        var errorDescription: String? { "找不到要擷取的螢幕" }
+    }
+
+    // MARK: 開始 / 切換 / 停止
+
+    func start(filter: SCContentFilter) async throws {
         await stop()
         seq = 0
+        let s = SCStream(filter: filter, configuration: configuration(for: filter), delegate: self)
+        try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+        try await s.startCapture()
+        stream = s
+    }
 
-        let filter = SCContentFilter(desktopIndependentWindow: window)
+    /// 擷取中換成另一個視窗 / 螢幕:沿用同一條 stream,分享視窗不用關掉重開(Meet 才不會斷)
+    func update(filter: SCContentFilter) async throws {
+        guard let s = stream else { return try await start(filter: filter) }
+        try await s.updateConfiguration(configuration(for: filter))
+        try await s.updateContentFilter(filter)
+    }
+
+    private func configuration(for filter: SCContentFilter) -> SCStreamConfiguration {
+        let size = filter.contentRect.size          // 點
         let cfg = SCStreamConfiguration()
-        cfg.width = max(1, Int(window.frame.width * captureScale))
-        cfg.height = max(1, Int(window.frame.height * captureScale))
+        cfg.width = max(1, Int(size.width * captureScale))
+        cfg.height = max(1, Int(size.height * captureScale))
         cfg.minimumFrameInterval = CMTime(value: 1, timescale: 30)
         cfg.pixelFormat = kCVPixelFormatType_32BGRA
         cfg.queueDepth = 6          // FrameGate 同時最多持有 2 張,留餘裕避免 buffer pool 被吃光
         cfg.showsCursor = false
-
-        let s = SCStream(filter: filter, configuration: cfg, delegate: self)
-        try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
-        try await s.startCapture()
-        stream = s
+        return cfg
     }
 
     func stop() async {
