@@ -11,7 +11,7 @@
   customers.xlsx        兩個工作表(客戶名單、訂單),第一列凍結,用來測捲動與切換分頁
   terminal_log.txt      固定內容的 log,可用 `cat` 或 `tail -f` 播放
   ground_truth.json     「哪些字串是敏感的」答案清單(算漏遮率、給洩漏檢查器用)
-  keywords.txt          貼到 ShareSafe「自訂關鍵字」欄位的內容
+  keywords.txt          要加到 ShareSafe 設定頁「自訂關鍵字」的詞(一行一個)
 
 相同 --seed 會產生完全相同的資料,方便每次改完程式碼後重測、比較結果。
 所有 Email 使用保留網域(example.*),身分證字號為隨機編造且不檢查碼,電話為隨機號碼。

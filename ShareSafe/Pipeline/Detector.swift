@@ -5,8 +5,22 @@ import Foundation
 struct Detector: Detecting {
 
     var keywords: [String] = []
+    /// 要偵測的內建類型(設定頁的開關);預設全開
+    var enabledKinds: Set<SensitiveKind> = Self.builtInKinds
     /// 遮蔽框外擴的像素,避免字邊緣露出
     var padding: CGFloat = 3
+
+    /// 設定頁可以開關的內建類型
+    static let builtInKinds: Set<SensitiveKind> = [.email, .phone, .nationalID, .longDigits]
+
+    private var dictionaryMatchers: [ExtensionDictionary.Matcher] = []
+
+    init(keywords: [String] = [], enabledKinds: Set<SensitiveKind> = Self.builtInKinds,
+         dictionaries: [ExtensionDictionary] = []) {
+        self.keywords = keywords
+        self.enabledKinds = enabledKinds
+        self.dictionaryMatchers = dictionaries.map(ExtensionDictionary.Matcher.init)
+    }
 
     private struct Rule {
         let kind: SensitiveKind
@@ -40,7 +54,7 @@ struct Detector: Detecting {
             let text = line.text
             let digitNorm = Self.normalizeDigits(text)
 
-            for rule in Self.rules {
+            for rule in Self.rules where enabledKinds.contains(rule.kind) {
                 let target = rule.useDigitNormalized ? digitNorm : text
                 let whole = NSRange(target.startIndex..., in: target)
                 for m in rule.regex.matches(in: target, range: whole) {
@@ -59,6 +73,12 @@ struct Detector: Detecting {
                 while let r = text.range(of: kw, options: [.caseInsensitive], range: searchRange) {
                     out.append(MaskBox(rect: line.subrect(r).insetBy(dx: -padding, dy: -padding), kind: .keyword))
                     searchRange = r.upperBound..<text.endIndex
+                }
+            }
+
+            for matcher in dictionaryMatchers {
+                for r in matcher.ranges(in: text) {
+                    out.append(MaskBox(rect: line.subrect(r).insetBy(dx: -padding, dy: -padding), kind: .dictionary))
                 }
             }
         }

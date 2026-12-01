@@ -12,7 +12,8 @@
    → 立刻開始,會跳出「ShareSafe 分享視窗」,第一張驗證完成前是全黑(fail-closed)。
    可以選其他桌面 / 全螢幕(F3)的視窗;擷取中按「更換畫面…」可直接換對象,分享視窗不會關掉,Meet 不會斷。
    保護整個螢幕時會自動排除 ShareSafe 自己的視窗。在 Meet 一律分享「ShareSafe 分享視窗」。
-   清晰度(預設「高」)與自訂關鍵字在「設定」頁(⌘,)調整,會記住;不調整就用預設值。
+   清晰度(預設「高」)、自動偵測項目開關(預設全開)、擴充字典(預設全關)、自訂關鍵字都在「設定」頁(⌘,)調整,
+   會記住;不調整就用預設值。
 5. 每幀的處理紀錄寫在 `~/Library/Application Support/ShareSafe/metrics-*.csv`。
 
 > 不要把 build 輸出放在桌面或 iCloud 同步的資料夾底下(codesign 會因延伸屬性失敗)。
@@ -34,6 +35,7 @@
 | `ShareSafe/Pipeline/OCRService.swift` | Vision OCR | B |
 | `ShareSafe/Pipeline/Detector.swift` | 正規式與關鍵字 | B |
 | `ShareSafe/Pipeline/MaskRefiner.swift` | 遮蔽框精修 | B |
+| `ShareSafe/Pipeline/ExtensionDictionary.swift` | 擴充字典(髒話、性相關、密碼金鑰、IP 網址、金額) | B |
 | `Tools/` | 測試資料產生器 | B |
 | `ShareSafe/Pipeline/FrameGate.swift` | fail-closed 狀態機 | C |
 | `ShareSafe/Pipeline/CoverageMap.swift` | 已驗證區域地圖 | C |

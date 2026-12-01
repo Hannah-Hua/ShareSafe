@@ -15,7 +15,7 @@ struct ContentView: View {
                 }
             }
 
-            Text("分享畫面時,自動遮住 Email、電話、身分證字號等敏感資料。")
+            Text("分享畫面時,自動遮住 Email、電話、身分證字號等敏感資料,可在設定調整。")
                 .foregroundStyle(.secondary)
 
             if !model.hasPermission {
@@ -59,32 +59,79 @@ struct ContentView: View {
     }
 }
 
-/// 設定頁(選單「ShareSafe → 設定…」或 ⌘,)。改完自動儲存。
+/// 設定頁(選單「ShareSafe → 設定…」或 ⌘,)。改完自動儲存,下次開始保護時套用。
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
+    @FocusState private var focusedKeyword: Int?
+
+    private let builtIns: [(SensitiveKind, String, String)] = [
+        (.email, "Email", "例如 alice@example.com"),
+        (.phone, "電話號碼", "手機、市話,含 +886 與分段寫法"),
+        (.nationalID, "身分證字號", "例如 A123456789"),
+        (.longDigits, "信用卡號與帳號", "信用卡號,以及連續 7 位以上的數字"),
+    ]
 
     var body: some View {
         Form {
-            Section {
+            Section("清晰度") {
                 Picker("清晰度", selection: $model.captureScale) {
                     Text("高(建議)").tag(CGFloat(2))
                     Text("標準").tag(CGFloat(1))
                 }
                 .pickerStyle(.radioGroup)
+                .labelsHidden()
                 Text("高:小字也能辨識,遮得比較準。標準:反應較快,適合電腦較慢或保護整個螢幕時使用。")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
-            Section {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("額外要遮住的字")
-                    TextEditor(text: $model.keywordsText)
-                        .font(.body)
-                        .frame(height: 80)
-                        .border(.quaternary)
-                    Text("每行一個,例如客戶名稱、專案代號。Email、電話、身分證字號等不用填,會自動遮。")
-                        .font(.caption).foregroundStyle(.secondary)
+            Section("自動偵測") {
+                ForEach(builtIns, id: \.0) { kind, title, detail in
+                    Toggle(isOn: kindBinding(kind)) {
+                        Text(title)
+                        Text(detail)
+                    }
                 }
+            }
+
+            Section {
+                ForEach(ExtensionDictionary.all) { dict in
+                    Toggle(isOn: dictionaryBinding(dict.id)) {
+                        Text(dict.name)
+                        Text(dict.summary)
+                    }
+                }
+            } header: {
+                Text("擴充字典")
+            } footer: {
+                Text("開啟後,字典裡的詞一出現在畫面上就會遮住。").font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                ForEach(model.keywordList.indices, id: \.self) { i in
+                    HStack {
+                        TextField("關鍵字", text: keywordBinding(i), prompt: Text("例如客戶名稱、專案代號"))
+                            .labelsHidden()
+                            .focused($focusedKeyword, equals: i)
+                        Button {
+                            model.keywordList.remove(at: i)
+                        } label: {
+                            Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("刪除這個關鍵字")
+                    }
+                }
+                Button {
+                    model.keywordList.append("")
+                    focusedKeyword = model.keywordList.count - 1
+                } label: {
+                    Label("新增關鍵字", systemImage: "plus.circle.fill")
+                }
+                .buttonStyle(.borderless)
+            } header: {
+                Text("自訂關鍵字")
+            } footer: {
+                Text("其他需要遮蔽的詞,不分大小寫。").font(.caption).foregroundStyle(.secondary)
             }
 
             if model.running {
@@ -93,7 +140,22 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .disabled(model.running)
-        .frame(width: 440)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: 480, height: 640)
+    }
+
+    private func kindBinding(_ kind: SensitiveKind) -> Binding<Bool> {
+        Binding(get: { model.enabledKinds.contains(kind) },
+                set: { on in if on { model.enabledKinds.insert(kind) } else { model.enabledKinds.remove(kind) } })
+    }
+
+    /// 刪除列的當下 SwiftUI 可能還會讀到舊索引,先檢查範圍避免當掉
+    private func keywordBinding(_ i: Int) -> Binding<String> {
+        Binding(get: { model.keywordList.indices.contains(i) ? model.keywordList[i] : "" },
+                set: { if model.keywordList.indices.contains(i) { model.keywordList[i] = $0 } })
+    }
+
+    private func dictionaryBinding(_ id: String) -> Binding<Bool> {
+        Binding(get: { model.enabledDictionaries.contains(id) },
+                set: { on in if on { model.enabledDictionaries.insert(id) } else { model.enabledDictionaries.remove(id) } })
     }
 }

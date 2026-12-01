@@ -1,5 +1,5 @@
 // 遮蔽框精修(MaskRefiner)與霧面遮法(Compositor)的測試。需要跑 Vision,約 5 秒。在專案根目錄執行:
-//   swiftc -O ShareSafe/Core/Models.swift ShareSafe/Pipeline/OCRService.swift ShareSafe/Pipeline/Detector.swift \
+//   swiftc -O ShareSafe/Core/Models.swift ShareSafe/Pipeline/OCRService.swift ShareSafe/Pipeline/ExtensionDictionary.swift ShareSafe/Pipeline/Detector.swift \
 //     ShareSafe/Pipeline/MaskRefiner.swift ShareSafe/Render/Compositor.swift \
 //     Tools/MaskRenderSelfTest/main.swift -o /tmp/mask_selftest && /tmp/mask_selftest [輸出比較圖.png]
 // 全部通過時結束碼為 0。給了路徑就輸出「原圖 / 舊版黑框 / 新版霧面」上下對照圖。

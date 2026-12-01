@@ -7,21 +7,31 @@ import SwiftUI
 @MainActor
 final class AppModel: ObservableObject {
     // 設定(設定頁調整,存在 UserDefaults,下次開啟沿用)
-    /// 自訂關鍵字,逗號或換行分隔
-    @Published var keywordsText = UserDefaults.standard.string(forKey: "keywords") ?? "" {
-        didSet { UserDefaults.standard.set(keywordsText, forKey: "keywords") }
+    private static let defaults = UserDefaults.standard
+
+    /// 自訂關鍵字,一個輸入框一個詞(可能含空字串:使用者剛按 + 還沒輸入)
+    @Published var keywordList: [String] = defaults.stringArray(forKey: "keywordList") ?? [] {
+        didSet { Self.defaults.set(keywordList, forKey: "keywordList") }
     }
     /// 清晰度:2 = 高(擷取 retina 原生解析度,小字清楚,預設);1 = 標準(較快)
-    @Published var captureScale: CGFloat = (UserDefaults.standard.object(forKey: "captureScale") as? Double).map { CGFloat($0) } ?? 2 {
-        didSet { UserDefaults.standard.set(Double(captureScale), forKey: "captureScale") }
+    @Published var captureScale: CGFloat = (defaults.object(forKey: "captureScale") as? Double).map { CGFloat($0) } ?? 2 {
+        didSet { Self.defaults.set(Double(captureScale), forKey: "captureScale") }
+    }
+    /// 內建偵測項目開關,預設全開
+    @Published var enabledKinds: Set<SensitiveKind> =
+        defaults.stringArray(forKey: "enabledKinds").map { Set($0.compactMap(SensitiveKind.init(rawValue:))) }
+        ?? Detector.builtInKinds {
+        didSet { Self.defaults.set(enabledKinds.map(\.rawValue), forKey: "enabledKinds") }
+    }
+    /// 開啟的擴充字典 id,預設全關
+    @Published var enabledDictionaries: Set<String> = Set(defaults.stringArray(forKey: "enabledDictionaries") ?? []) {
+        didSet { Self.defaults.set(Array(enabledDictionaries), forKey: "enabledDictionaries") }
     }
 
     var keywords: [String] {
-        keywordsText
-            .split(whereSeparator: { ",，\n".contains($0) })
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
+        keywordList.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
+
     @Published var status = "尚未開始"
     @Published var running = false
     /// 目前保護的對象,例如「Excel — 客戶名單.xlsx」或「整個螢幕」
@@ -82,7 +92,8 @@ final class AppModel: ObservableObject {
     private func start(filter: SCContentFilter, size: CGSize, name: String) async throws {
         let metrics = MetricsLogger()
         let gate = FrameGate(ocr: OCRService(),
-                             detector: Detector(keywords: keywords),
+                             detector: Detector(keywords: keywords, enabledKinds: enabledKinds,
+                                                dictionaries: ExtensionDictionary.named(enabledDictionaries)),
                              presenter: presenter,
                              metrics: metrics)
         self.gate = gate
