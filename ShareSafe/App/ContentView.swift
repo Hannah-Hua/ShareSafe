@@ -98,20 +98,30 @@ struct SettingsView: View {
 
             Section {
                 ForEach(ExtensionDictionary.all) { dict in
-                    HStack(alignment: .firstTextBaseline) {
-                        Toggle(isOn: dictionaryBinding(dict.id)) {
+                    // 點整列進入字典頁;開關自己處理點擊,不會跟著跳頁
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
                             Text(dict.name)
-                            Text(dictionaryDetail(dict))
+                            Text(dictionaryDetail(dict)).font(.caption).foregroundStyle(.secondary)
                         }
-                        .disabled(model.running)
-                        Button("查看詞彙…") { editing = dict }
-                            .controlSize(.small)
+                        Spacer(minLength: 8)
+                        Toggle(dict.name, isOn: dictionaryBinding(dict.id))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .disabled(model.running)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
                     }
+                    .contentShape(Rectangle())
+                    .onTapGesture { editing = dict }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHint("查看與編輯詞彙")
                 }
             } header: {
                 Text("擴充字典")
             } footer: {
-                Text("開啟後,字典裡的詞一出現在畫面上就會遮住。按「查看詞彙…」可以看完整內容並新增、修改。")
+                Text("開啟後,字典裡的詞一出現在畫面上就會遮住。點選字典可以看完整內容並新增、修改。")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
