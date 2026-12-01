@@ -91,11 +91,9 @@ ctx.saveGState(); ctx.addPath(framePath); ctx.clip()
 ctx.addPath(rounded(frame.insetBy(dx: 1.5, dy: 1.5), 39)); ctx.setStrokeColor(rgb(0xFFFFFF, 0.9)); ctx.setLineWidth(3); ctx.strokePath()
 ctx.restoreGState()
 
-// 黑色細邊框 + 螢幕
-let glass = CGRect(x: 218, y: 252, width: 588, height: 352)
-ctx.addPath(rounded(glass, 24)); ctx.setFillColor(rgb(0x0E1628)); ctx.fillPath()
-let screen = glass.insetBy(dx: 12, dy: 12)
-let screenPath = rounded(screen, 14)
+// 螢幕(直接嵌在銀色機身裡,沒有黑框)
+let screen = CGRect(x: 222, y: 256, width: 580, height: 344)
+let screenPath = rounded(screen, 20)
 ctx.saveGState(); ctx.addPath(screenPath); ctx.clip()
 ctx.drawLinearGradient(gradient([(0x2FB4FF, 0), (0x2C6BF2, 0.5), (0x5B3FD9, 1)]),
                        start: CGPoint(x: screen.minX, y: screen.minY), end: CGPoint(x: screen.maxX, y: screen.maxY), options: [])
