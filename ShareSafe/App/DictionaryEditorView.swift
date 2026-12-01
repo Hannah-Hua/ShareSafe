@@ -43,7 +43,7 @@ struct DictionaryEditorView: View {
                             .textFieldStyle(.roundedBorder).frame(width: 160)
                     }
                 } footer: {
-                    Text("中文只要出現就遮;英文以完整單字比對,不分大小寫。英文字結尾加 *(例如 fuck*)代表後面接任何字母都遮。")
+                    Text(verbatim: "中文只要出現就遮;英文以完整單字比對,不分大小寫。英文字結尾加 *(例如 fuck*)代表後面接任何字母都遮。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
