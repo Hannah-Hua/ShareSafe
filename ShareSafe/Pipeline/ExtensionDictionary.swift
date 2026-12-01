@@ -6,9 +6,11 @@ import Foundation
 ///   • `words`:中文(含任何非英文字母)直接找子字串;純英文以「單字」比對(前後不能接英文字母),
 ///     所以 "anal" 不會遮到 "analysis"、"cock" 不會遮到 "peacock"。不分大小寫。
 ///   • `prefixes`:英文字根,後面可接任何字母,例如 "fuck" 會遮 fucking、fucker。
+///     在設定頁的詞彙清單裡以結尾「*」表示(fuck*)。
 ///   • `allow`:例外詞。命中的字如果落在例外詞裡就不遮,例如「幹」在「幹部」「能幹」裡不算髒話。
-///   • `patterns`:正規式,用在帳密、IP、金額這類有固定格式的東西。
+///   • `patterns`:正規式,用在帳密、IP、金額這類有固定格式的東西;設定頁只顯示 note,不能修改。
 ///
+/// words、prefixes、allow 可以在設定頁檢視與修改(`edited(entries:allow:)`),patterns 固定。
 /// 新增字典:在 `all` 加一筆即可,設定頁會自動出現開關。測試:Tools/DetectorSelfTest。
 struct ExtensionDictionary: Identifiable, Sendable {
     let id: String
@@ -17,13 +19,43 @@ struct ExtensionDictionary: Identifiable, Sendable {
     var words: [String] = []
     var prefixes: [String] = []
     var allow: [String] = []
-    var patterns: [String] = []
+    var patterns: [Pattern] = []
+
+    struct Pattern: Sendable {
+        /// 給使用者看的說明
+        let note: String
+        let regex: String
+    }
 
     static let all: [ExtensionDictionary] = [profanity, sexual, credentials, network, money]
 
     static func named(_ ids: some Sequence<String>) -> [ExtensionDictionary] {
         let set = Set(ids)
         return all.filter { set.contains($0.id) }
+    }
+
+    /// 設定頁的詞彙清單:一般詞 + 英文字根(結尾加 *)
+    var entries: [String] { words + prefixes.map { $0 + "*" } }
+
+    /// 套用使用者修改後的詞彙清單與例外詞(patterns 不變)
+    func edited(entries: [String], allow: [String]) -> ExtensionDictionary {
+        var d = self
+        d.words = []
+        d.prefixes = []
+        for raw in entries {
+            let e = raw.trimmingCharacters(in: .whitespaces)
+            guard !e.isEmpty else { continue }
+            if e.hasSuffix("*") {
+                let base = String(e.dropLast()).trimmingCharacters(in: .whitespaces)
+                guard !base.isEmpty else { continue }
+                // 字根只對英文有意義;中文結尾的 * 直接當一般詞(子字串本來就會比對到後面接的字)
+                if base.unicodeScalars.allSatisfy(\.isASCII) { d.prefixes.append(base) } else { d.words.append(base) }
+            } else {
+                d.words.append(e)
+            }
+        }
+        d.allow = allow.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return d
     }
 
     // MARK: - 髒話與粗口
@@ -45,6 +77,9 @@ struct ExtensionDictionary: Identifiable, Sendable {
             // 中國網路常見(簡繁)
             "草泥馬", "草你媽", "尼瑪", "你妹", "特麼", "臥槽", "卧槽", "我靠",
             "傻逼", "傻B", "煞筆", "沙比", "媽逼", "妈逼", "他妈的", "妈的", "操你妈", "傻屌", "二逼", "牛逼",
+            // 英文
+            "wtf", "stfu", "gtfo", "fml", "damn", "crap", "dick", "prick", "wanker", "twat", "slut", "whore",
+            "son of a bitch",
         ],
         prefixes: ["fuck", "motherfuck", "shit", "bitch", "bastard", "asshole", "dickhead", "cunt", "goddamn", "bullshit"],
         allow: [
@@ -58,14 +93,10 @@ struct ExtensionDictionary: Identifiable, Sendable {
             "三小時", "三小姐", "三小組",
         ],
         patterns: [
-            // 用符號擋字的英文髒話:f*ck、f**k、sh!t、b*tch、a$$hole
-            #"(?i)(?<![A-Za-z])f[*#x@u]{1,2}c?k[a-z]*"#,
-            #"(?i)(?<![A-Za-z])sh[\*!1i]t[a-z]*"#,
-            #"(?i)(?<![A-Za-z])b[\*!1i]tch[a-z]*"#,
-            #"(?i)(?<![A-Za-z])a[\$\*s]{2}hole"#,
-            #"(?i)(?<![A-Za-z])(?:wtf|stfu|gtfo|fml)(?![A-Za-z])"#,
-            #"(?i)(?<![A-Za-z])(?:damn|crap|dick|prick|wanker|twat|slut|whore)(?![A-Za-z])"#,
-            #"(?i)son of a bitch"#,
+            Pattern(note: "用符號擋字的英文髒話,例如 f*ck、f**k、fxck", regex: #"(?i)(?<![A-Za-z])f[*#x@u]{1,2}c?k[a-z]*"#),
+            Pattern(note: "sh*t、sh!t、sh1t", regex: #"(?i)(?<![A-Za-z])sh[\*!1i]t[a-z]*"#),
+            Pattern(note: "b*tch、b!tch", regex: #"(?i)(?<![A-Za-z])b[\*!1i]tch[a-z]*"#),
+            Pattern(note: "a$$hole、a**hole", regex: #"(?i)(?<![A-Za-z])a[\$\*s]{2}hole"#),
         ]
     )
 
@@ -83,11 +114,11 @@ struct ExtensionDictionary: Identifiable, Sendable {
             "援交", "援助交際", "嫖妓", "嫖客", "妓女", "賣淫", "買春", "性交易", "應召", "包養",
             "淫蕩", "淫穢", "淫亂", "淫照", "騷貨", "浪貨", "3P", "多P", "群交",
             "強姦", "強暴", "迷姦", "輪姦", "性侵", "猥褻", "偷拍", "春藥", "情趣用品", "跳蛋", "按摩棒", "保險套",
+            // 英文
+            "sex", "sexy", "nude", "nudes", "naked", "boob", "boobs", "tits", "pussy", "cock", "cum", "horny", "anal",
+            "nsfw", "xxx", "milf", "onlyfans", "camgirl", "escort",
         ],
-        prefixes: ["porn", "masturbat", "orgasm", "blowjob", "handjob", "dildo", "hentai"],
-        patterns: [
-            #"(?i)(?<![A-Za-z])(?:sex|sexy|nude|nudes|naked|boobs?|tits|pussy|cock|cum|horny|anal|nsfw|xxx|milf|onlyfans|camgirl|escort)(?![A-Za-z])"#,
-        ]
+        prefixes: ["porn", "masturbat", "orgasm", "blowjob", "handjob", "dildo", "hentai"]
     )
 
     // MARK: - 帳號密碼與金鑰
@@ -97,18 +128,17 @@ struct ExtensionDictionary: Identifiable, Sendable {
         name: "密碼與金鑰",
         summary: "「密碼:」「password=」後面的內容,以及 API 金鑰、Token、私鑰等(工程師分享終端機或設定檔時特別有用)",
         patterns: [
-            // 欄位名稱 + 冒號或等號 + 值:整段遮住
-            #"(?i)(?:password|passwd|pwd|passcode|pin|密碼|口令|token|secret|api[_\- ]?key|access[_\- ]?key|secret[_\- ]?key|private[_\- ]?key|client[_\- ]?secret|auth)\s*[:=：]\s*\S+"#,
-            #"(?i)bearer\s+[A-Za-z0-9._~+/\-]{16,}=*"#,
-            #"AKIA[0-9A-Z]{16}"#,                                   // AWS Access Key
-            #"gh[pousr]_[A-Za-z0-9]{30,}"#,                          // GitHub Token
-            #"github_pat_[A-Za-z0-9_]{30,}"#,
-            #"sk-[A-Za-z0-9_\-]{20,}"#,                              // OpenAI / Anthropic 等
-            #"xox[abprs]-[A-Za-z0-9\-]{10,}"#,                       // Slack
-            #"AIza[0-9A-Za-z_\-]{35}"#,                              // Google API Key
-            #"eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"#,   // JWT
-            #"-----BEGIN [A-Z ]*PRIVATE KEY-----"#,
-            #"(?<![A-Fa-f0-9])[A-Fa-f0-9]{32,}(?![A-Fa-f0-9])"#,    // 長串十六進位(雜湊、金鑰)
+            Pattern(note: "「密碼:」「password=」「token:」「api_key=」等欄位後面的值(連欄位名稱一起遮)",
+                    regex: #"(?i)(?:password|passwd|pwd|passcode|pin|密碼|口令|token|secret|api[_\- ]?key|access[_\- ]?key|secret[_\- ]?key|private[_\- ]?key|client[_\- ]?secret|auth)\s*[:=：]\s*\S+"#),
+            Pattern(note: "Bearer Token(Authorization 標頭)", regex: #"(?i)bearer\s+[A-Za-z0-9._~+/\-]{16,}=*"#),
+            Pattern(note: "AWS Access Key(AKIA 開頭)", regex: #"AKIA[0-9A-Z]{16}"#),
+            Pattern(note: "GitHub Token(ghp_、github_pat_ 開頭)", regex: #"gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}"#),
+            Pattern(note: "OpenAI、Anthropic 等 API 金鑰(sk- 開頭)", regex: #"sk-[A-Za-z0-9_\-]{20,}"#),
+            Pattern(note: "Slack Token(xoxb-、xoxp- 開頭)", regex: #"xox[abprs]-[A-Za-z0-9\-]{10,}"#),
+            Pattern(note: "Google API Key(AIza 開頭)", regex: #"AIza[0-9A-Za-z_\-]{35}"#),
+            Pattern(note: "JWT(eyJ 開頭、以兩個點分成三段)", regex: #"eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"#),
+            Pattern(note: "私鑰開頭(-----BEGIN … PRIVATE KEY-----)", regex: #"-----BEGIN [A-Z ]*PRIVATE KEY-----"#),
+            Pattern(note: "32 碼以上的十六進位字串(雜湊值、金鑰)", regex: #"(?<![A-Fa-f0-9])[A-Fa-f0-9]{32,}(?![A-Fa-f0-9])"#),
         ]
     )
 
@@ -119,10 +149,11 @@ struct ExtensionDictionary: Identifiable, Sendable {
         name: "IP 位址與網址",
         summary: "IP 位址(例如 192.168.1.10)、MAC 位址與網址,避免露出內部系統位置",
         patterns: [
-            #"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])"#,
-            #"(?i)(?<![0-9a-f:])(?:[0-9a-f]{1,4}:){4,7}[0-9a-f]{1,4}(?![0-9a-f:])"#,
-            #"(?i)(?<![0-9a-f])(?:[0-9a-f]{2}[:\-]){5}[0-9a-f]{2}(?![0-9a-f])"#,
-            #"(?i)(?:https?://|ftp://|www\.)[^\s<>"'）)]+"#,
+            Pattern(note: "IPv4 位址,例如 192.168.1.10",
+                    regex: #"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])"#),
+            Pattern(note: "IPv6 位址", regex: #"(?i)(?<![0-9a-f:])(?:[0-9a-f]{1,4}:){4,7}[0-9a-f]{1,4}(?![0-9a-f:])"#),
+            Pattern(note: "MAC 位址,例如 00:1A:2B:3C:4D:5E", regex: #"(?i)(?<![0-9a-f])(?:[0-9a-f]{2}[:\-]){5}[0-9a-f]{2}(?![0-9a-f])"#),
+            Pattern(note: "網址(http://、https://、www. 開頭)", regex: #"(?i)(?:https?://|ftp://|www\.)[^\s<>"'）)]+"#),
         ]
     )
 
@@ -133,8 +164,10 @@ struct ExtensionDictionary: Identifiable, Sendable {
         name: "金額",
         summary: "NT$ 1,200、$99.5、3 萬元、USD 500 這類金額(分享報價單、財報時使用)",
         patterns: [
-            #"(?i)(?:NT\$|NTD|TWD|US\$|USD|HK\$|HKD|RMB|CNY|JPY|EUR|\$|＄|€|£|¥|￥)\s?\d[\d,，]*(?:\.\d+)?(?:\s?(?:萬|億|k|m))?"#,
-            #"\d[\d,，]*(?:\.\d+)?\s?(?:萬元|億元|千元|百萬|元|萬|億|塊|美元|美金|日圓|日幣|歐元|人民幣|港幣|台幣|新台幣)"#,
+            Pattern(note: "幣別符號在前:NT$ 1,200、$99.5、USD 500、€30",
+                    regex: #"(?i)(?:NT\$|NTD|TWD|US\$|USD|HK\$|HKD|RMB|CNY|JPY|EUR|\$|＄|€|£|¥|￥)\s?\d[\d,，]*(?:\.\d+)?(?:\s?(?:萬|億|k|m))?"#),
+            Pattern(note: "單位在後:3 萬元、1,500 元、200 美元",
+                    regex: #"\d[\d,，]*(?:\.\d+)?\s?(?:萬元|億元|千元|百萬|元|萬|億|塊|美元|美金|日圓|日幣|歐元|人民幣|港幣|台幣|新台幣)"#),
         ]
     )
 }
@@ -162,7 +195,7 @@ extension ExtensionDictionary {
                 let p = dict.prefixes.map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")
                 res.append(try! NSRegularExpression(pattern: "(?<![A-Za-z])(?:\(p))[A-Za-z]*", options: [.caseInsensitive]))
             }
-            res += dict.patterns.map { try! NSRegularExpression(pattern: $0) }
+            res += dict.patterns.map { try! NSRegularExpression(pattern: $0.regex) }
             regexes = res
             allow = dict.allow
         }

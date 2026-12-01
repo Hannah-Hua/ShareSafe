@@ -157,6 +157,19 @@ dictCase(.money, masked: [
     ("報價 NT$ 99,999", "NT$ 99,999"), ("總計 $1,250.50", "$1,250.50"), ("預算 30萬元", "30萬元"), ("USD 500", "USD 500"),
 ], clean: ["第 3 季", "完成度 80%", "2026-11-30"])
 
+// 使用者修改字典:刪掉「幹」、新增「爛透了」與字根「heck*」、新增例外詞「靠北邊走」
+let edited = ExtensionDictionary.profanity.edited(
+    entries: ExtensionDictionary.profanity.entries.filter { $0 != "幹" } + ["爛透了", "heck*", "  ", "*"],
+    allow: ExtensionDictionary.profanity.allow + ["靠北邊走"])
+let ed = Detector(enabledKinds: [], dictionaries: [edited])
+report(!hits(ed, "幹!又當機了", "幹"), "字典修改:刪掉的詞不再遮", "")
+report(hits(ed, "這版本爛透了", "爛透了"), "字典修改:新增的中文詞會遮", "")
+report(hits(ed, "what the heckin bug", "heckin"), "字典修改:新增的英文字根會遮", "")
+report(ed.maskBoxes(for: [fakeLine("請靠北邊走")]).isEmpty, "字典修改:新增的例外詞不遮", "")
+report(hits(ed, "靠北喔", "靠北"), "字典修改:其他原有詞照常遮", "")
+report(!edited.words.contains("") && !edited.prefixes.contains(""), "字典修改:空白與單獨 * 會被忽略", "")
+report(ExtensionDictionary.profanity.entries.contains("fuck*"), "字典清單以 * 顯示英文字根", "")
+
 // 字典預設不開:沒指定字典時,髒話不會被遮
 report(Detector().maskBoxes(for: [fakeLine("靠北")]).isEmpty, "未開字典不遮髒話", "")
 

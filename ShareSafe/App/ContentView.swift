@@ -63,6 +63,7 @@ struct ContentView: View {
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
     @FocusState private var focusedKeyword: Int?
+    @State private var editing: ExtensionDictionary?
 
     private let builtIns: [(SensitiveKind, String, String)] = [
         (.email, "Email", "例如 alice@example.com"),
@@ -83,6 +84,7 @@ struct SettingsView: View {
                 Text("高:小字也能辨識,遮得比較準。標準:反應較快,適合電腦較慢或保護整個螢幕時使用。")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            .disabled(model.running)
 
             Section("自動偵測") {
                 ForEach(builtIns, id: \.0) { kind, title, detail in
@@ -92,18 +94,25 @@ struct SettingsView: View {
                     }
                 }
             }
+            .disabled(model.running)
 
             Section {
                 ForEach(ExtensionDictionary.all) { dict in
-                    Toggle(isOn: dictionaryBinding(dict.id)) {
-                        Text(dict.name)
-                        Text(dict.summary)
+                    HStack(alignment: .firstTextBaseline) {
+                        Toggle(isOn: dictionaryBinding(dict.id)) {
+                            Text(dict.name)
+                            Text(dictionaryDetail(dict))
+                        }
+                        .disabled(model.running)
+                        Button("查看詞彙…") { editing = dict }
+                            .controlSize(.small)
                     }
                 }
             } header: {
                 Text("擴充字典")
             } footer: {
-                Text("開啟後,字典裡的詞一出現在畫面上就會遮住。").font(.caption).foregroundStyle(.secondary)
+                Text("開啟後,字典裡的詞一出現在畫面上就會遮住。按「查看詞彙…」可以看完整內容並新增、修改。")
+                    .font(.caption).foregroundStyle(.secondary)
             }
 
             Section {
@@ -133,14 +142,26 @@ struct SettingsView: View {
             } footer: {
                 Text("其他需要遮蔽的詞,不分大小寫。").font(.caption).foregroundStyle(.secondary)
             }
+            .disabled(model.running)
 
             if model.running {
                 Text("保護中無法修改,請先停止保護。").font(.caption).foregroundStyle(.orange)
             }
         }
         .formStyle(.grouped)
-        .disabled(model.running)
-        .frame(width: 480, height: 640)
+        .frame(width: 520, height: 680)
+        .sheet(item: $editing) { dict in
+            DictionaryEditorView(base: dict).environmentObject(model)
+        }
+    }
+
+    private func dictionaryDetail(_ dict: ExtensionDictionary) -> String {
+        let d = model.dictionary(dict)
+        var parts = [dict.summary]
+        if !d.entries.isEmpty { parts.append("共 \(d.entries.count) 個詞") }
+        if !d.patterns.isEmpty { parts.append("\(d.patterns.count) 條格式規則") }
+        if model.isEdited(dict.id) { parts.append("已修改") }
+        return parts.joined(separator: " · ")
     }
 
     private func kindBinding(_ kind: SensitiveKind) -> Binding<Bool> {

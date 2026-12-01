@@ -28,6 +28,39 @@ final class AppModel: ObservableObject {
         didSet { Self.defaults.set(Array(enabledDictionaries), forKey: "enabledDictionaries") }
     }
 
+    /// 使用者對擴充字典的修改(詞彙清單 + 例外詞),沒改過的字典不在裡面
+    @Published private(set) var dictionaryEdits: [String: DictionaryEdit] =
+        (defaults.data(forKey: "dictionaryEdits")).flatMap { try? JSONDecoder().decode([String: DictionaryEdit].self, from: $0) } ?? [:] {
+        didSet { Self.defaults.set(try? JSONEncoder().encode(dictionaryEdits), forKey: "dictionaryEdits") }
+    }
+
+    struct DictionaryEdit: Codable, Equatable {
+        var entries: [String]
+        var allow: [String]
+    }
+
+    /// 套用使用者修改後的字典
+    func dictionary(_ base: ExtensionDictionary) -> ExtensionDictionary {
+        guard let edit = dictionaryEdits[base.id] else { return base }
+        return base.edited(entries: edit.entries, allow: edit.allow)
+    }
+
+    func isEdited(_ id: String) -> Bool { dictionaryEdits[id] != nil }
+
+    /// 存使用者的修改;和內建內容相同就視為沒改
+    func saveDictionary(_ base: ExtensionDictionary, entries: [String], allow: [String]) {
+        let clean: ([String]) -> [String] = { list in
+            var seen = Set<String>()
+            return list.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && seen.insert($0).inserted }
+        }
+        let edit = DictionaryEdit(entries: clean(entries), allow: clean(allow))
+        dictionaryEdits[base.id] = edit == DictionaryEdit(entries: base.entries, allow: base.allow) ? nil : edit
+    }
+
+    func resetDictionary(_ id: String) {
+        dictionaryEdits[id] = nil
+    }
+
     var keywords: [String] {
         keywordList.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
@@ -93,7 +126,7 @@ final class AppModel: ObservableObject {
         let metrics = MetricsLogger()
         let gate = FrameGate(ocr: OCRService(),
                              detector: Detector(keywords: keywords, enabledKinds: enabledKinds,
-                                                dictionaries: ExtensionDictionary.named(enabledDictionaries)),
+                                                dictionaries: ExtensionDictionary.named(enabledDictionaries).map(dictionary)),
                              presenter: presenter,
                              metrics: metrics)
         self.gate = gate
