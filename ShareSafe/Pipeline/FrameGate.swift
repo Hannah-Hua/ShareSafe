@@ -68,13 +68,13 @@ actor FrameGate {
             metrics.log(seq: frame.seq, state: GateState.frozen.rawValue,
                         width: width, height: height,
                         ocrMs: (t1 - t0) * 1000, totalMs: (t2 - t0) * 1000,
-                        masks: boxes.count, note: "")
+                        captureTime: frame.timestamp, masks: boxes.count, note: "")
         } catch {
             // fail-closed:失敗就什麼都不送
             metrics.log(seq: frame.seq, state: GateState.frozen.rawValue,
                         width: width, height: height,
                         ocrMs: (CFAbsoluteTimeGetCurrent() - t0) * 1000, totalMs: 0,
-                        masks: 0, note: "OCR error: \(error.localizedDescription)")
+                        captureTime: frame.timestamp, masks: 0, note: "OCR error: \(error.localizedDescription)")
         }
     }
 }

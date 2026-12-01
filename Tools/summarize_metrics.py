@@ -41,7 +41,25 @@ def summarize(path):
         "rest_max": max(rest),
         "rest_share": statistics.median(rest) / statistics.median(total) * 100,
         "fps": 1000 / statistics.median(total),
+        "measured": measured(rows),
     }
+
+
+def measured(rows):
+    """新格式才有的欄位(latency_ms、fps、capture_fps、cpu_pct、gpu_pct)的中位數;空白的格子跳過。"""
+    if "latency_ms" not in rows[0]:
+        return None
+    out = {}
+    for name in ("latency_ms", "fps", "capture_fps", "cpu_pct", "gpu_pct"):
+        values = [float(r[name]) for r in rows if r[name]]
+        out[name] = statistics.median(values) if values else None
+    latency = [float(r["latency_ms"]) for r in rows if r["latency_ms"]]
+    out["latency_p95"] = percentile(latency, 95) if latency else None
+    return out
+
+
+def show(value, digits=1):
+    return "-" if value is None else f"{value:.{digits}f}"
 
 
 def main():
@@ -50,11 +68,20 @@ def main():
     if not results:
         print(f"{folder} 裡沒有可用的 CSV(需要有 width 欄位、至少 5 幀)")
         return
-    print("檔案                               解析度      幀數  遮蔽框(中位/最大)  OCR中位  OCR以外 中位/p95/最大      佔比    fps")
+    print("檔案                               解析度      幀數  遮蔽框(中位/最大)  OCR中位  OCR以外 中位/p95/最大      佔比  估算fps")
     for s in results:
         print(f'{s["file"]:<34} {s["size"]:<11} {s["frames"]:>4}  {s["masks_median"]:>6.0f} / {s["masks_max"]:<6}'
               f'  {s["ocr_median"]:>6.1f}  {s["rest_median"]:>6.1f} / {s["rest_p95"]:>5.1f} / {s["rest_max"]:>5.1f} ms'
-              f'  {s["rest_share"]:>4.1f}%  {s["fps"]:>4.1f}')
+              f'  {s["rest_share"]:>4.1f}%  {s["fps"]:>5.1f}')
+
+    newer = [s for s in results if s["measured"]]
+    if newer:
+        print("\n實測欄位(中位數)")
+        print("檔案                               延遲 中位/p95 ms    fps  擷取fps   CPU%   GPU%(全系統)")
+        for s in newer:
+            m = s["measured"]
+            print(f'{s["file"]:<34} {show(m["latency_ms"]):>7} / {show(m["latency_p95"]):<7}'
+                  f'  {show(m["fps"], 2):>5}  {show(m["capture_fps"], 2):>6}  {show(m["cpu_pct"], 0):>5}  {show(m["gpu_pct"], 0):>5}')
 
 
 if __name__ == "__main__":
