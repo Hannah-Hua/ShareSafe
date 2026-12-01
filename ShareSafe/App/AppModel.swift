@@ -6,8 +6,22 @@ import SwiftUI
 /// 流程跟 Google Meet 一樣:先問要保護視窗還是整個螢幕 → 系統選擇器在真實畫面上點選 → 立刻開始。
 @MainActor
 final class AppModel: ObservableObject {
-    @Published var keywordsText = ""
-    @Published var captureScale: CGFloat = 2
+    // 設定(設定頁調整,存在 UserDefaults,下次開啟沿用)
+    /// 自訂關鍵字,逗號或換行分隔
+    @Published var keywordsText = UserDefaults.standard.string(forKey: "keywords") ?? "" {
+        didSet { UserDefaults.standard.set(keywordsText, forKey: "keywords") }
+    }
+    /// 清晰度:2 = 高(擷取 retina 原生解析度,小字清楚,預設);1 = 標準(較快)
+    @Published var captureScale: CGFloat = (UserDefaults.standard.object(forKey: "captureScale") as? Double).map { CGFloat($0) } ?? 2 {
+        didSet { UserDefaults.standard.set(Double(captureScale), forKey: "captureScale") }
+    }
+
+    var keywords: [String] {
+        keywordsText
+            .split(whereSeparator: { ",，\n".contains($0) })
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+    }
     @Published var status = "尚未開始"
     @Published var running = false
     /// 目前保護的對象,例如「Excel — 客戶名單.xlsx」或「整個螢幕」
@@ -66,11 +80,6 @@ final class AppModel: ObservableObject {
     }
 
     private func start(filter: SCContentFilter, size: CGSize, name: String) async throws {
-        let keywords = keywordsText
-            .split(whereSeparator: { ",，\n".contains($0) })
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-
         let metrics = MetricsLogger()
         let gate = FrameGate(ocr: OCRService(),
                              detector: Detector(keywords: keywords),
