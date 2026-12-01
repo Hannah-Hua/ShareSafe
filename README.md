@@ -52,4 +52,7 @@
 - `generate_test_data.py`:產生虛構客戶 Excel、終端機 log、答案清單 `ground_truth.json`、自訂關鍵字 `keywords.txt`,輸出到 `Tools/out/`(已 gitignore)。子指令 `all` / `excel` / `log` / `stream`,相同 `--seed` 結果相同。
 - `leak_checker.py`:`ffmpeg` 切幀後,對每張圖 OCR + 與答案清單比對,統計洩漏,報告輸出到 `Tools/out/leak_report/<label>/`。規則刻意獨立於 App 的 `Detector`。先用 `--label baseline` 對未遮蔽的錄影校準檢查器本身。需要 `ffmpeg` 與 `swiftc`。
 - `vision_ocr.swift`:檢查器使用的獨立 Vision OCR 小工具,由 `leak_checker.py` 自動編譯。
+- `DetectorSelfTest/`:Detector 規則與 OCR 混淆字正規化的測試(不需 Vision,1 秒內)。
+- `OCRServiceSelfTest/`:在已知位置畫字後跑真的 Vision,驗證整幀 / ROI / 行內 subrect 的座標轉換,並比較 `.fast` 與 `.accurate` 耗時。
+  兩者的編譯指令寫在各自 `main.swift` 開頭,全部通過時結束碼為 0。
 - `Tools/.venv/`:本機 Python 虛擬環境(已 gitignore)。

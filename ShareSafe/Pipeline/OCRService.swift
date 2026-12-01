@@ -5,15 +5,38 @@ import Vision
 /// 【負責人 B】Apple Vision 本機 OCR。
 final class OCRService: OCRProviding, @unchecked Sendable {
 
-    /// TODO(B):實測 .fast 是否支援繁中;若不支援,規劃「捲動用 fast+en、靜止用 accurate+zh-Hant」雙層策略。
+    /// 實測(macOS 26):.fast 只支援 en/fr/it/de/es/pt,**不支援繁中**;.accurate 支援 zh-Hant。
+    /// 規則裡的 Email、電話、身分證、長數字全是 ASCII,fast+en 就讀得到;中文只影響自訂關鍵字。
+    /// 雙層策略(給 FrameGate):
+    ///   • 捲動中新露出的條狀區域:可用 .fast(只會用 en-US),但只有在 `fastIsSafe(keywords:)` 為 true 時
+    ///   • 靜止畫面 / 有中文關鍵字:一律 .accurate + zh-Hant
+    /// 實測數據見 Tools/OCRServiceSelfTest。
     var recognitionLevel: VNRequestTextRecognitionLevel = .accurate
     var languages: [String] = ["zh-Hant", "en-US"]
 
     private let queue = DispatchQueue(label: "sharesafe.ocr", qos: .userInitiated)
 
+    static func supportedLanguages(for level: VNRequestTextRecognitionLevel) -> [String] {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = level
+        return (try? request.supportedRecognitionLanguages()) ?? ["en-US"]
+    }
+
+    /// 實際送進 Vision 的語言:過濾掉目前 level 不支援的(例如 .fast 的 zh-Hant),全被濾掉時退回 en-US。
+    var effectiveLanguages: [String] {
+        let supported = Set(Self.supportedLanguages(for: recognitionLevel))
+        let kept = languages.filter(supported.contains)
+        return kept.isEmpty ? ["en-US"] : kept
+    }
+
+    /// 自訂關鍵字全是 ASCII 時,.fast 才不會漏掉關鍵字(.fast 讀不出中文)。
+    static func fastIsSafe(keywords: [String]) -> Bool {
+        keywords.allSatisfy { $0.unicodeScalars.allSatisfy(\.isASCII) }
+    }
+
     func recognize(_ buffer: CVPixelBuffer, roi: CGRect?) async throws -> [TextLine] {
         let level = recognitionLevel
-        let langs = languages
+        let langs = effectiveLanguages
         return try await withCheckedThrowingContinuation { cont in
             queue.async {
                 do { cont.resume(returning: try Self.run(buffer: buffer, roi: roi, level: level, languages: langs)) }
@@ -43,8 +66,8 @@ final class OCRService: OCRProviding, @unchecked Sendable {
 
         try VNImageRequestHandler(cvPixelBuffer: buffer, options: [:]).perform([request])
 
-        // 假設:帶 regionOfInterest 時,回傳的 boundingBox 是「相對於 ROI」的 normalized 座標。
-        // TODO(B):用已知位置的測試圖寫單元測試驗證這個假設(座標轉換是最常見的 bug)。
+        // 帶 regionOfInterest 時,回傳的 boundingBox 是「相對於 ROI」的 normalized 座標
+        // (已由 Tools/OCRServiceSelfTest 用已知位置的合成圖驗證,改這段請重跑)。
         func toPixels(_ nb: CGRect) -> CGRect {
             let nx = region.minX + nb.minX * region.width
             let ny = region.minY + nb.minY * region.height
