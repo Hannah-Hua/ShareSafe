@@ -137,6 +137,11 @@ def check_line(line, truth_items):
         elif k == "nationalID":
             if n.lower() in low.replace(" ", ""):
                 hits.append((k, it["value"]))
+        elif k == "money":
+            # 答案 normalized = "nt$" + 數字;畫面上有逗號、空白,OCR 可能把 $ 讀成 S 或 5
+            compact = re.sub(r"[\s,]", "", low)
+            if re.search(r"nt[$s5]" + re.escape(n[3:]) + r"(?!\d)", compact):
+                hits.append((k, it["value"]))
         elif n.lower() in low:
             hits.append((k, it["value"]))
     return hits
@@ -165,7 +170,7 @@ def main():
     p.add_argument("--fps", type=float, default=10, help="切幀頻率(錄影檔才有效)")
     p.add_argument("--engine", choices=["vision", "tesseract"], default="vision")
     p.add_argument("--kinds", default="email,phone,nationalID,keyword",
-                   help="要檢查的類別,逗號分隔;可加 name(中文姓名 OCR 較不穩,預設不含)")
+                   help="要檢查的類別,逗號分隔;可加 name(中文姓名 OCR 較不穩,預設不含)、money(需用 generate_test_data.py --money-sensitive 產生答案)")
     p.add_argument("--label", default=None, help="報告資料夾名稱(預設用輸入檔名)")
     p.add_argument("--out", default=str(TOOLS / "out" / "leak_report"))
     a = p.parse_args()

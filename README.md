@@ -67,13 +67,13 @@ Excel 的平滑捲動是子像素位移、逐列比對也對不上。`CoverageMa
 
 測試用工具,不屬於 App、不會被 Xcode 編譯。流程:產生測資 → 用 ShareSafe 遮蔽並錄下觀眾端畫面 → 洩漏檢查器逐格 OCR 比對。
 
-- `generate_test_data.py`:產生虛構客戶 Excel、終端機 log、答案清單 `ground_truth.json`、自訂關鍵字 `keywords.txt`,輸出到 `Tools/out/`(已 gitignore)。子指令 `all` / `excel` / `log` / `stream`,相同 `--seed` 結果相同。
+- `generate_test_data.py`:產生虛構客戶 Excel、終端機 log、答案清單 `ground_truth.json`、自訂關鍵字 `keywords.txt`,輸出到 `Tools/out/`(已 gitignore)。子指令 `all` / `excel` / `log` / `stream`,相同 `--seed` 結果相同;`--money-sensitive` 把金額記成敏感答案(App 開金額字典時用,檢查器加 `--kinds ...,money`)。
 - `leak_checker.py`:`ffmpeg` 切幀後,對每張圖 OCR + 與答案清單比對,統計洩漏,報告輸出到 `Tools/out/leak_report/<label>/`。規則刻意獨立於 App 的 `Detector`。先用 `--label baseline` 對未遮蔽的錄影校準檢查器本身。需要 `ffmpeg` 與 `swiftc`。
 - `vision_ocr.swift`:檢查器使用的獨立 Vision OCR 小工具,由 `leak_checker.py` 自動編譯。
 - `DetectorSelfTest/`:Detector 規則與 OCR 混淆字正規化的測試(不需 Vision,1 秒內)。
 - `OCRServiceSelfTest/`:在已知位置畫字後跑真的 Vision,驗證整幀 / ROI / 行內 subrect 的座標轉換,並比較 `.fast` 與 `.accurate` 耗時。
 - `MaskRenderSelfTest/`:遮蔽框精修(`MaskRefiner`,縮到剛好蓋住字)與霧面遮法的測試;加輸出路徑參數會產生「原圖 / 舊版黑框 / 新版霧面」對照圖。
-- `FrameGateSelfTest/`:`FrameGate` 與 `CoverageMap`(假 OCR + 合成畫面):每次輸出敏感行都必須被蓋住、沒變的幀不處理、OCR 失敗不輸出、狀態分類、整幀漏讀由複查補上。
+- `FrameGateSelfTest/`:`FrameGate` 與 `CoverageMap`(假 OCR + 合成畫面):每次輸出敏感行都必須被蓋住、沒變的幀不處理、OCR 失敗不輸出、狀態分類、整幀漏讀由複查補上、視窗縮放重新驗證、快速連續變動只處理最新幀。
 - `MotionEstimatorSelfTest/`:用合成圖驗證捲動位移 `dy` 的正負號與殘差檢查。
 - `MetricsLoggerSelfTest/`:驗證 CSV 的 fps、延遲、CPU/GPU 欄位。
 - `CompositorBenchmark/`:量測不同解析度、遮蔽框數量下 `Compositor` 的每幀耗時。

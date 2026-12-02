@@ -25,7 +25,8 @@ func check(_ ok: @autoclosure () -> Bool, _ msg: String, line: Int = #line) {
 
 // MARK: - 合成畫面
 
-func makeBuffer(_ world: [Int]) -> CVPixelBuffer {
+func makeBuffer(_ world: [Int], width: Int = W) -> CVPixelBuffer {
+    let W = width
     var pb: CVPixelBuffer?
     CVPixelBufferCreate(nil, W, H, kCVPixelFormatType_32BGRA, nil, &pb)
     let buf = pb!
@@ -59,9 +60,9 @@ func lineID(_ buf: CVPixelBuffer, line: Int) -> Int {
 }
 
 var seqCounter: UInt64 = 0
-func frame(_ world: [Int]) -> CapturedFrame {
+func frame(_ world: [Int], width: Int = W) -> CapturedFrame {
     seqCounter += 1
-    return CapturedFrame(buffer: makeBuffer(world), seq: seqCounter, dirtyRects: [],
+    return CapturedFrame(buffer: makeBuffer(world, width: width), seq: seqCounter, dirtyRects: [],
                          timestamp: CMClockGetTime(CMClockGetHostTimeClock()))
 }
 
@@ -70,11 +71,14 @@ func frame(_ world: [Int]) -> CapturedFrame {
 final class FakeOCR: OCRProviding, @unchecked Sendable {
     var calls: [CGRect?] = []
     var failNext = 0
+    /// 每次辨識先睡多久(模擬 OCR 忙碌)
+    var delayNs: UInt64 = 0
     /// 整幀(roi 為 nil 或高度超過一半)時漏讀這些行,模擬 Vision 偶爾漏讀
     var missOnFull: Set<Int> = []
     struct Fail: Error {}
     func recognize(_ buffer: CVPixelBuffer, roi: CGRect?) async throws -> [TextLine] {
         calls.append(roi)
+        if delayNs > 0 { try? await Task.sleep(nanoseconds: delayNs) }
         if failNext > 0 { failNext -= 1; throw Fail() }
         var out: [TextLine] = []
         for l in 0..<nLines {
@@ -327,6 +331,47 @@ do {
     check(pres.calls.last!.masks.contains { $0.contains(CGPoint(x: 10, y: 3 * LINE + 5)) }, "新幀的敏感行要有遮蔽框")
     check(pres.invariantViolations == 0, "複查流程:有 \(pres.invariantViolations) 列未被蓋住")
     _ = ocr
+}
+
+// 11) 視窗縮放(尺寸改變):不沿用舊遮蔽框,即使內容一樣也要重新整幀 OCR 後才輸出
+do {
+    let (gate, ocr, pres, dir) = makeGateWithDir()
+    var world = baseWorld()
+    await gate.submit(frame(world)); await gate.waitUntilIdle()
+    let ocrBefore = ocr.calls.count, presBefore = pres.calls.count
+    world[9] = sensitiveFrom + 99
+    await gate.submit(frame(world, width: 256)); await gate.waitUntilIdle()
+    check(ocr.calls.count == ocrBefore + 1 && fullHeight(ocr.calls.last!), "尺寸改變應整幀 OCR:\(ocr.calls.suffix(1))")
+    check(pres.calls.count == presBefore + 1 && pres.calls.last!.covers.isEmpty, "尺寸改變:驗證完才輸出一次")
+    check(pres.calls.last!.masks.count == world.filter { $0 >= sensitiveFrom }.count, "尺寸改變後遮蔽框要重算")
+    // 縮回原尺寸 → 同樣重新驗證
+    await gate.submit(frame(world)); await gate.waitUntilIdle()
+    check(ocr.calls.count == ocrBefore + 2 && pres.calls.count == presBefore + 2, "縮放回原尺寸也要重新驗證")
+    // 尺寸改變但 OCR 失敗 → 不輸出(維持上一張已驗證畫面)
+    ocr.failNext = 1
+    let p = pres.calls.count
+    await gate.submit(frame(world, width: 200)); await gate.waitUntilIdle()
+    check(pres.calls.count == p, "尺寸改變且 OCR 失敗:不可輸出")
+    check(pres.invariantViolations == 0, "縮放流程:有 \(pres.invariantViolations) 列未被蓋住")
+    check(loggedStates(dir).filter { $0 == "frozen" }.count >= 3, "尺寸改變應記為 frozen:\(loggedStates(dir))")
+}
+
+// 12) 快速連續變動(模擬快速捲動):OCR 忙碌時湧入大量幀,只處理最新一張;每次輸出都蓋住所有敏感行,最後輸出對應最新畫面
+do {
+    let (gate, ocr, pres) = makeGate()
+    ocr.delayNs = 40_000_000
+    var world = baseWorld()
+    await gate.submit(frame(world)); await gate.waitUntilIdle()
+    let ocrBefore = ocr.calls.count
+    for i in 0..<20 {
+        world = Array(([2000 + i, 3000 + i] + world).prefix(nLines))    // 每幀往下捲 2 行,新露出的一行是敏感行
+        await gate.submit(frame(world))
+    }
+    await gate.waitUntilIdle()
+    let n = ocr.calls.count - ocrBefore
+    check(n >= 1 && n <= 4, "20 幀湧入只該處理最新的(實際 OCR \(n) 次)")
+    check(pres.calls.last!.masks.count == world.filter { $0 >= sensitiveFrom }.count, "最後輸出要對應最新畫面的遮蔽框")
+    check(pres.invariantViolations == 0, "快速捲動流程:有 \(pres.invariantViolations) 列敏感行未被蓋住")
 }
 
 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
