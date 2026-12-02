@@ -14,18 +14,23 @@
    保護整個螢幕時會自動排除 ShareSafe 自己的視窗。在 Meet 一律分享「ShareSafe 分享視窗」。
    清晰度(預設「高」)、遮蔽方式(預設霧面,可改黑色色塊)、自動偵測項目開關(預設全開)、擴充字典(預設全關)、自訂關鍵字都在「設定」頁(⌘,)調整,
    會記住;不調整就用預設值。
-5. 每幀的處理紀錄寫在 `~/Library/Application Support/ShareSafe/metrics-*.csv`。
+5. 診斷:設環境變數 `SHARESAFE_DUMP_DIR=/某資料夾` 後執行,位移估計失敗的前後幀會存成 PNG(最多 12 組),可離線重播分析。
+6. 每幀的處理紀錄寫在 `~/Library/Application Support/ShareSafe/metrics-*.csv`。
 
 > 不要把 build 輸出放在桌面或 iCloud 同步的資料夾底下(codesign 會因延伸屬性失敗)。
 > 在 Xcode 裡執行不會有這個問題;用 `xcodebuild` 請加 `-derivedDataPath` 指到桌面以外的位置。
 
-## 目前狀態:M1 骨架
+## 目前狀態:M2 簡化版
 
-擷取 → 整幀 OCR → 遮蔽 → 輸出已串起來(整幀閘門,OCR 完成才輸出)。A、B 負責的部分已完成;
-M2 還沒做的是 C 的 `FrameGate` 三狀態與 `CoverageMap`,`MotionEstimator` 已實作但尚未接進 `FrameGate`。標示 `TODO` 的地方是尚待接手的部分。
+擷取 → 整幀 OCR → 遮蔽 → 輸出。`FrameGate` 會逐列比對前後幀:畫面完全沒變就不處理,有變動就整幀 OCR,驗證完才輸出,失敗就維持上一張已驗證的畫面(fail-closed)。
+畫面停下來後會用分條 OCR 再複查一次,補整幀漏讀的行。延遲約 0.6 秒。
+
+**與分工表的出入**:分工表設計的「局部 OCR + 捲動位移 + 先蓋住再揭開」**尚未做**。實測局部 OCR 不可靠(同一行 Email 整幀讀得到、局部 ROI 會讀成 `mliu45Cexample.net`),
+Excel 的平滑捲動是子像素位移、逐列比對也對不上。`CoverageMap` 與 `MotionEstimator` 已完成但尚未接進驗證流程(位移估計只用於狀態分類)。
+實測數據與已知限制見 [TestMatrix.md](TestMatrix.md)。
 
 > 實測(單一視窗擷取):ScreenCaptureKit 的 `dirtyRects` 只要內容有變就回報整張畫面,**不能用來找變動區域**,
-> M2 要自己比對前後幀(見 `CaptureService.swift`)。
+> 所以 `FrameGate` 自己比對前後幀(見 `CaptureService.swift`)。
 
 ## 目錄與分工
 
@@ -42,8 +47,9 @@ M2 還沒做的是 C 的 `FrameGate` 三狀態與 `CoverageMap`,`MotionEstimator
 | `ShareSafe/App/DictionaryEditorView.swift` | 擴充字典編輯頁(檢視、新增、修改、刪除詞彙) | B |
 | `ShareSafe/App/`(其餘) | 主畫面、設定頁、`AppModel` | 全員 |
 | `Tools/` | 測試資料產生器 | B |
-| `ShareSafe/Pipeline/FrameGate.swift` | fail-closed 狀態機 | C |
-| `ShareSafe/Pipeline/CoverageMap.swift` | 已驗證區域地圖 | C |
+| `ShareSafe/Pipeline/FrameGate.swift` | fail-closed 閘門:畫面沒變不處理、有變動整幀 OCR 後才輸出(局部更新尚未做,見 TestMatrix.md) | C |
+| `ShareSafe/Pipeline/FrameGateDiagnostics.swift` | 診斷輸出(只在設 `SHARESAFE_DUMP_DIR` 時動作) | C |
+| `ShareSafe/Pipeline/CoverageMap.swift` | 已驗證區域地圖(保留給之後的局部更新,目前未接入) | C |
 | `Tools/` | 洩漏檢查器 | C |
 | `ShareSafe/Core/Models.swift` | 共用型別與介面約定(三人共同維護) | 全員 |
 
@@ -67,6 +73,7 @@ M2 還沒做的是 C 的 `FrameGate` 三狀態與 `CoverageMap`,`MotionEstimator
 - `DetectorSelfTest/`:Detector 規則與 OCR 混淆字正規化的測試(不需 Vision,1 秒內)。
 - `OCRServiceSelfTest/`:在已知位置畫字後跑真的 Vision,驗證整幀 / ROI / 行內 subrect 的座標轉換,並比較 `.fast` 與 `.accurate` 耗時。
 - `MaskRenderSelfTest/`:遮蔽框精修(`MaskRefiner`,縮到剛好蓋住字)與霧面遮法的測試;加輸出路徑參數會產生「原圖 / 舊版黑框 / 新版霧面」對照圖。
+- `FrameGateSelfTest/`:`FrameGate` 與 `CoverageMap`(假 OCR + 合成畫面):每次輸出敏感行都必須被蓋住、沒變的幀不處理、OCR 失敗不輸出、狀態分類、整幀漏讀由複查補上。
 - `MotionEstimatorSelfTest/`:用合成圖驗證捲動位移 `dy` 的正負號與殘差檢查。
 - `MetricsLoggerSelfTest/`:驗證 CSV 的 fps、延遲、CPU/GPU 欄位。
 - `CompositorBenchmark/`:量測不同解析度、遮蔽框數量下 `Compositor` 的每幀耗時。

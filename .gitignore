@@ -8,3 +8,8 @@ __pycache__/
 *.pyc
 Tools/out/
 Tools/.venv/
+
+# 錄影與診斷輸出(含未遮蔽的畫面,不要 commit)
+*.mov
+dump/
+ShareSafe.xcodeproj/xcshareddata/
