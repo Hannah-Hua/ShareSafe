@@ -86,6 +86,19 @@ struct SettingsView: View {
             }
             .disabled(model.running)
 
+            Section {
+                Picker("遮蔽方式", selection: $model.maskAppearance) {
+                    ForEach(AppModel.MaskAppearance.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.radioGroup)
+                .labelsHidden()
+                Text("霧面:蓋上一塊淺色方塊,和背景融在一起,畫面較乾淨。黑色色塊:一眼就看得出哪裡被遮住。兩種都完全看不到底下的字。")
+                    .font(.caption).foregroundStyle(.secondary)
+            } header: {
+                Text("遮蔽方式")
+            }
+            .disabled(model.running)
+
             Section("自動偵測") {
                 ForEach(builtIns, id: \.0) { kind, title, detail in
                     Toggle(isOn: kindBinding(kind)) {

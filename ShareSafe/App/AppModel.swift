@@ -17,6 +17,16 @@ final class AppModel: ObservableObject {
     @Published var captureScale: CGFloat = (defaults.object(forKey: "captureScale") as? Double).map { CGFloat($0) } ?? 2 {
         didSet { Self.defaults.set(Double(captureScale), forKey: "captureScale") }
     }
+    /// 遮蔽方式,預設霧面
+    enum MaskAppearance: String, CaseIterable {
+        case frosted, solid
+        var title: String { self == .frosted ? "霧面(預設)" : "黑色色塊" }
+        var style: Compositor.MaskStyle { self == .frosted ? .frosted(whiteness: 0.6) : .solid }
+    }
+    @Published var maskAppearance: MaskAppearance =
+        defaults.string(forKey: "maskAppearance").flatMap(MaskAppearance.init(rawValue:)) ?? .frosted {
+        didSet { Self.defaults.set(maskAppearance.rawValue, forKey: "maskAppearance") }
+    }
     /// 內建偵測項目開關,預設全開
     @Published var enabledKinds: Set<SensitiveKind> =
         defaults.stringArray(forKey: "enabledKinds").map { Set($0.compactMap(SensitiveKind.init(rawValue:))) }
@@ -140,6 +150,7 @@ final class AppModel: ObservableObject {
             }
         }
 
+        presenter.maskStyle = maskAppearance.style
         presenter.open(size: size)
         capture.captureScale = captureScale
         do {

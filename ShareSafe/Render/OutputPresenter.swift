@@ -4,6 +4,12 @@ import Foundation
 /// 【負責人 A】輸出視窗:Google Meet 分享的就是這個視窗。
 final class OutputPresenter: FramePresenting, @unchecked Sendable {
     private let compositor = Compositor()
+
+    /// 遮蔽方式;在 open() 之前設定(擷取中不改,避免和繪製執行緒同時存取)
+    var maskStyle: Compositor.MaskStyle {
+        get { compositor.maskStyle }
+        set { compositor.maskStyle = newValue }
+    }
     private var window: NSWindow?
     private var contentLayerView: NSView?
 
