@@ -70,6 +70,28 @@ func expectNoMask(_ text: String, keywords: [String] = []) {
 }
 
 expectMasked("Email: alice.chen@example.com 謝謝", "alice.chen@example.com", .email)
+// Vision 會在 @ 前後插空白
+expectMasked("david.wang @example.org", "david.wang @example.org", .email)
+expectMasked("zhihao.lee+work @example.net", "zhihao.lee+work @example.net", .email)
+expectMasked("kwu69@ example.org", "kwu69@ example.org", .email)
+// 被欄位或視窗邊緣切到的市話片段
+expectMasked("@example.org", "@example.org", .email)
+expectMasked("mple.co.uk", "mple.co.uk", .email)
+expectMasked(".org", ".org", .email)
+expectMasked("1 395 376", "1 395 376", .phone)
+expectMasked("9-600", "9-600", .phone)
+expectMasked("1395 376", "1395 376", .phone)
+expectMasked("+880 941 395 316", "+880 941 395 316", .phone)
+expectMasked("8 963", "8 963", .phone)
+expectNoMask("v1.5.5")
+expectNoMask("Project-Falcon")
+expectNoMask("2026-02-17")
+expectMasked("02-19655", "02-19655", .phone)
+expectMasked("+886 950 533 1", "+886 950 533 1", .phone)
+expectMasked("02-6572-0", "02-6572-0", .phone)
+expectMasked("04-0640-1", "04-0640-1", .phone)
+expectNoMask("建立日期 2026-11-21")
+expectNoMask("版本 v1.5.5 完成度 78%")
 expectMasked("Mobile 0912-345-678", "0912-345-678", .phone)
 expectMasked("Mobile 0912 345 678", "0912 345 678", .phone)
 expectMasked("手機 O9l2-345-678", "O9l2-345-678", .phone)           // OCR 把 0 讀成 O、1 讀成 l

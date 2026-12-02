@@ -32,12 +32,22 @@ struct Detector: Detecting {
     private static func rx(_ p: String) -> NSRegularExpression { try! NSRegularExpression(pattern: p) }
 
     private static let rules: [Rule] = [
-        Rule(kind: .email, regex: rx(#"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"#), useDigitNormalized: false),
+        // Vision 常在 @ 前後插入空白("david.wang @example.org"),所以 @ 兩側容許一個空白
+        Rule(kind: .email, regex: rx(#"[\w.+-]+\s?@\s?[\w-]+(?:\.[\w-]+)+"#), useDigitNormalized: false),
+        // 欄位被視窗左緣切掉前半段後只剩尾巴:"@example.org"、"mple.co.uk"、".org"
+        Rule(kind: .email, regex: rx(#"@\s?[\w-]+(?:\.[\w-]+)+"#), useDigitNormalized: false),
+        Rule(kind: .email, regex: rx(#"^[\w-]{0,10}\.(?:co\.uk|uk|com|org|net)$"#), useDigitNormalized: false),
         Rule(kind: .phone, regex: rx(#"(?<!\d)09\d{2}[-\s]?\d{3}[-\s]?\d{3}(?!\d)"#), useDigitNormalized: true),
-        Rule(kind: .phone, regex: rx(#"\+886[-\s]?9\d{2}[-\s]?\d{3}[-\s]?\d{3}"#), useDigitNormalized: true),
+        Rule(kind: .phone, regex: rx(#"\+88[0-9][-\s]?9\d{2}[-\s]?\d{3}[-\s]?\d{3}"#), useDigitNormalized: true),
+        // 被切到一半的手機(+886 950 533 1)
+        Rule(kind: .phone, regex: rx(#"\+88[0-9][-\s]?9\d{2}(?:[-\s]?\d{1,3}){1,2}"#), useDigitNormalized: true),
+        // 欄位被視窗左緣切掉前半段後,只剩尾巴的整行文字(1 395 376、9-600、8 963)
+        Rule(kind: .phone, regex: rx(#"^\d{1,4}[-\s]\d{3}(?:[-\s]\d{3})?$"#), useDigitNormalized: true),
         Rule(kind: .phone, regex: rx(#"(?<!\d)0\d{1,2}[-\s]\d{6,8}(?!\d)"#), useDigitNormalized: true),
         // 市話分段(02-2720-8889、03-123-4567)與括號區碼((02)2720-8889)
         Rule(kind: .phone, regex: rx(#"(?<!\d)0\d{1,2}[-\s]\d{3,4}[-\s]\d{4}(?!\d)"#), useDigitNormalized: true),
+        // 被視窗邊緣或欄位切到的市話片段(02-19655、02-6572-0、04-0640-1):露出來的數字一樣是個資
+        Rule(kind: .phone, regex: rx(#"(?<!\d)0\d{1,2}-\d{3,5}(?:-\d{0,3})?(?!\d)"#), useDigitNormalized: true),
         Rule(kind: .phone, regex: rx(#"[(（]0\d{1,2}[)）]\s?\d{3,4}[-\s]?\d{4}(?!\d)"#), useDigitNormalized: true),
         // 正規化只把字母變數字:開頭字母若被換掉(O/I/S/B/Z/G),整串變 10 位數字,由 longDigits 接住
         Rule(kind: .nationalID, regex: rx(#"(?<![A-Za-z])[A-Z][12]\d{8}(?!\d)"#), useDigitNormalized: true),
