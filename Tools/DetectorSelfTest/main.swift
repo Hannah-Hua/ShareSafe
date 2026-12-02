@@ -102,6 +102,16 @@ expectMasked("公司 02-27208889", "02-27208889", .phone)
 expectMasked("公司 02-2720-8889", "02-2720-8889", .phone)          // 分段寫法沒有 7 位連續數字
 expectMasked("公司 03-123-4567", "03-123-4567", .phone)
 expectMasked("公司 (02)2720-8889", "(02)2720-8889", .phone)
+// 12/2 終端機 dump 的實際 OCR 輸出:@ 讀成 C、市話開頭 0 讀成 9
+expectMasked("login ok user=jason.lin+workCexample.com ip=10.0.3.4", "jason.lin+workCexample.com", .email)
+expectMasked("login ok user=mliu45Cexample.net ip=10.0.6.156", "mliu45Cexample.net", .email)
+// 第四輪 dump:@ 讀成 p/P
+expectMasked("1ogin ok user=dchen9pexample.org ip=10.0.0.24", "dchen9pexample.org", .email)
+expectMasked("1ogin ok user=shufen.changPexample.com ip=10.0.9.153", "shufen.changPexample.com", .email)
+// 第四輪 dump:關鍵字 Helios-API 被讀成 Hel10S-API
+expectMasked("deploy Hel10S-API v4.6.9 ok in 6.1s", "Hel10S-API", .keyword, keywords: ["Helios-API"])
+expectMasked("[21:00:58] DEBUG contact 林志豪93-782-4896 北辰顧問有限公司", "93-782-4896", .phone)
+expectMasked("[21:02:27] DEBUG contact 王佩珊 94-3699-5777 北辰顧問有限公司", "94-3699-5777", .phone)
 expectMasked("公司 （０２）２７２０－８８８９", "（０２）２７２０－８８８９", .phone)
 expectMasked("身分證 A123456789", "A123456789", .nationalID)
 expectMasked("身分證 A1234S6789", "A1234S6789", .nationalID)       // OCR 把 5 讀成 S

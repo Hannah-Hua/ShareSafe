@@ -173,6 +173,36 @@ do {
     check(m.unverifiedBands() == [CGRect(x: 0, y: 0, width: 64, height: 64)], "dy 超出畫面")
 }
 
+// 連續位移 100 次(分工表的驗收項目):誤差不能累積。
+// 做法:用「逐像素」的真值陣列同步位移,每一步都檢查「CoverageMap 說已驗證的格子,真值裡每個像素都真的已驗證」
+// (安全性:不能把沒驗證過的內容誤判成已驗證)。每 10 次位移後對最上方新露出的一條重新驗證,模擬 FrameGate 補 OCR。
+do {
+    let n = 64, cell = 8
+    var m = CoverageMap(size: CGSize(width: n, height: n), cell: cell)
+    var truth = Array(repeating: true, count: n)          // 每一列像素是否真的已驗證(橫向一致,只看垂直)
+    m.markVerified(CGRect(x: 0, y: 0, width: n, height: n))
+    var seed: UInt64 = 12345
+    func rnd(_ k: Int) -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int((seed >> 33) % UInt64(k)) }
+    var unsafeStep: Int? = nil
+    for step in 1...100 {
+        var dy = rnd(15) - 7                               // -7...7,多半不是 8 的倍數
+        if dy == 0 { dy = 3 }
+        m.shiftVertically(by: CGFloat(dy))
+        var next = Array(repeating: false, count: n)
+        for y in 0..<n { let s = y - dy; if s >= 0, s < n { next[y] = truth[s] } }
+        truth = next
+        if step % 10 == 0 {                                // 補驗證最上面一格(整格,對齊 cell)
+            m.markVerified(CGRect(x: 0, y: 0, width: n, height: cell))
+            for y in 0..<cell { truth[y] = true }
+        }
+        let bad = Set(m.unverifiedRects().map { Int($0.minY) / cell })
+        for r in 0..<(n / cell) where !bad.contains(r) {
+            if (r * cell..<(r + 1) * cell).contains(where: { !truth[$0] }) && unsafeStep == nil { unsafeStep = step }
+        }
+    }
+    check(unsafeStep == nil, "連續位移 100 次後,CoverageMap 把沒驗證過的像素當成已驗證(第 \(unsafeStep ?? 0) 次)")
+}
+
 // MARK: - FrameGate
 
 // 1) 第一幀 → frozen、整幀 OCR、揭開

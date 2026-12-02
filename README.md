@@ -29,6 +29,10 @@
 Excel 的平滑捲動是子像素位移、逐列比對也對不上。`CoverageMap` 與 `MotionEstimator` 已完成但尚未接進驗證流程(位移估計只用於狀態分類)。
 實測數據與已知限制見 [TestMatrix.md](TestMatrix.md)。
 
+**終端機漏遮(12/2)**:前幾輪錄影漏遮 23–33%。查出來不是遮蔽框位置或閘門流程,而是 App 的 OCR 把字讀錯、`Detector` 沒接住
+(`@` 讀成 `C`/`p`/`P`、市話開頭 `0` 讀成 `9`、關鍵字 `Helios-API` 讀成 `Hel10S-API`)。`Detector` 補規則後第四輪降到 1.0%(Email、電話、身分證 0 洩漏);
+關鍵字折疊與 p/P 的 Email 規則是第四輪之後才補的,還沒重錄驗證。OCR 還可能讀錯成沒出現過的組合,漏遮不保證歸零。
+
 > 實測(單一視窗擷取):ScreenCaptureKit 的 `dirtyRects` 只要內容有變就回報整張畫面,**不能用來找變動區域**,
 > 所以 `FrameGate` 自己比對前後幀(見 `CaptureService.swift`)。
 
@@ -60,7 +64,7 @@ Excel 的平滑捲動是子像素位移、逐列比對也對不上。`CoverageMa
 ## 里程碑
 
 - **M1(D3–5)**:整幀閘門,Meet 可分享。← 骨架已到這裡
-- **M2(D8–10)**:dirtyRects 局部 OCR、捲動位移與覆蓋、凍結回退。
+- **M2(D8–10)**:原定 dirtyRects 局部 OCR、捲動位移與覆蓋、凍結回退。← 實際做成簡化版:狀態分類 + 整幀 OCR(見上方「目前狀態」)。
 - D11–12:測試矩陣與洩漏檢查;D13–14:報告與 demo。
 
 ## Tools/
@@ -70,7 +74,9 @@ Excel 的平滑捲動是子像素位移、逐列比對也對不上。`CoverageMa
 - `generate_test_data.py`:產生虛構客戶 Excel、終端機 log、答案清單 `ground_truth.json`、自訂關鍵字 `keywords.txt`,輸出到 `Tools/out/`(已 gitignore)。子指令 `all` / `excel` / `log` / `stream`,相同 `--seed` 結果相同;`--money-sensitive` 把金額記成敏感答案(App 開金額字典時用,檢查器加 `--kinds ...,money`)。
 - `leak_checker.py`:`ffmpeg` 切幀後,對每張圖 OCR + 與答案清單比對,統計洩漏,報告輸出到 `Tools/out/leak_report/<label>/`。規則刻意獨立於 App 的 `Detector`。先用 `--label baseline` 對未遮蔽的錄影校準檢查器本身。需要 `ffmpeg` 與 `swiftc`。
 - `vision_ocr.swift`:檢查器使用的獨立 Vision OCR 小工具,由 `leak_checker.py` 自動編譯。
-- `DetectorSelfTest/`:Detector 規則與 OCR 混淆字正規化的測試(不需 Vision,1 秒內)。
+- `DetectorSelfTest/`:Detector 規則與 OCR 混淆字正規化的測試(不需 Vision,1 秒內),包含從錄影 dump 取出的真實 OCR 讀錯案例(`@` 讀成 C/P、`0` 讀成 9、關鍵字 `Hel10S-API`)。
+- `ReplayDetect/`:離線重放。把存成 PNG 的畫面(例如 dump 或沒遮蔽的來源畫面)丟進 App 自己的 `OCRService` + `Detector`,印出每行讀到什麼、有沒有被遮,可輸出畫上遮蔽框的圖。用來對照 `leak_checker` 的獨立 OCR。編譯指令在 `main.swift` 開頭。
+- `RecordingChecklist.md`:錄影步驟清單(每輪:產生資料 → 保護來源 → 錄分享視窗 → 跑檢查器)。**錄影要先裁出分享視窗再檢查**,不裁會把沒遮蔽的來源也算成洩漏。
 - `OCRServiceSelfTest/`:在已知位置畫字後跑真的 Vision,驗證整幀 / ROI / 行內 subrect 的座標轉換,並比較 `.fast` 與 `.accurate` 耗時。
 - `MaskRenderSelfTest/`:遮蔽框精修(`MaskRefiner`,縮到剛好蓋住字)與霧面遮法的測試;加輸出路徑參數會產生「原圖 / 舊版黑框 / 新版霧面」對照圖。
 - `FrameGateSelfTest/`:`FrameGate` 與 `CoverageMap`(假 OCR + 合成畫面):每次輸出敏感行都必須被蓋住、沒變的幀不處理、OCR 失敗不輸出、狀態分類、整幀漏讀由複查補上、視窗縮放重新驗證、快速連續變動只處理最新幀。
