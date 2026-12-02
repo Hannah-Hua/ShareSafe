@@ -21,14 +21,17 @@
 
 ## 目前狀態:M1 骨架
 
-擷取 → 整幀 OCR → 遮蔽 → 輸出已串起來(整幀閘門,OCR 完成才輸出)。
-標示 `TODO` 的地方是各人要接手的部分。
+擷取 → 整幀 OCR → 遮蔽 → 輸出已串起來(整幀閘門,OCR 完成才輸出)。A、B 負責的部分已完成;
+M2 還沒做的是 C 的 `FrameGate` 三狀態與 `CoverageMap`,`MotionEstimator` 已實作但尚未接進 `FrameGate`。標示 `TODO` 的地方是尚待接手的部分。
+
+> 實測(單一視窗擷取):ScreenCaptureKit 的 `dirtyRects` 只要內容有變就回報整張畫面,**不能用來找變動區域**,
+> M2 要自己比對前後幀(見 `CaptureService.swift`)。
 
 ## 目錄與分工
 
 | 路徑 | 內容 | 負責 |
 |---|---|---|
-| `ShareSafe/Capture/` | ScreenCaptureKit 擷取 | A |
+| `ShareSafe/Capture/` | ScreenCaptureKit 擷取、系統畫面選擇器(`SharingPicker`) | A |
 | `ShareSafe/Render/` | Compositor、輸出視窗 | A |
 | `ShareSafe/Metrics/` | CSV 指標 | A |
 | `ShareSafe/Pipeline/MotionEstimator.swift` | 捲動位移估計 | A(拆分後) |
@@ -36,6 +39,8 @@
 | `ShareSafe/Pipeline/Detector.swift` | 正規式與關鍵字 | B |
 | `ShareSafe/Pipeline/MaskRefiner.swift` | 遮蔽框精修 | B |
 | `ShareSafe/Pipeline/ExtensionDictionary.swift` | 擴充字典(髒話、性相關、密碼金鑰、IP 網址、金額) | B |
+| `ShareSafe/App/DictionaryEditorView.swift` | 擴充字典編輯頁(檢視、新增、修改、刪除詞彙) | B |
+| `ShareSafe/App/`(其餘) | 主畫面、設定頁、`AppModel` | 全員 |
 | `Tools/` | 測試資料產生器 | B |
 | `ShareSafe/Pipeline/FrameGate.swift` | fail-closed 狀態機 | C |
 | `ShareSafe/Pipeline/CoverageMap.swift` | 已驗證區域地圖 | C |
@@ -62,5 +67,10 @@
 - `DetectorSelfTest/`:Detector 規則與 OCR 混淆字正規化的測試(不需 Vision,1 秒內)。
 - `OCRServiceSelfTest/`:在已知位置畫字後跑真的 Vision,驗證整幀 / ROI / 行內 subrect 的座標轉換,並比較 `.fast` 與 `.accurate` 耗時。
 - `MaskRenderSelfTest/`:遮蔽框精修(`MaskRefiner`,縮到剛好蓋住字)與霧面遮法的測試;加輸出路徑參數會產生「原圖 / 舊版黑框 / 新版霧面」對照圖。
+- `MotionEstimatorSelfTest/`:用合成圖驗證捲動位移 `dy` 的正負號與殘差檢查。
+- `MetricsLoggerSelfTest/`:驗證 CSV 的 fps、延遲、CPU/GPU 欄位。
+- `CompositorBenchmark/`:量測不同解析度、遮蔽框數量下 `Compositor` 的每幀耗時。
   以上的編譯指令寫在各自 `main.swift` 開頭,全部通過時結束碼為 0。
+- `summarize_metrics.py`:整理 `metrics-*.csv`,分開統計每次執行的 OCR 時間,以及 OCR 以外(Detector + Compositor)的時間。
+- `AppIcon/`:產生 App 圖示的腳本(`make_icons.sh`)。
 - `Tools/.venv/`:本機 Python 虛擬環境(已 gitignore)。
