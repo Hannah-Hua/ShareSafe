@@ -1,58 +1,205 @@
 import ScreenCaptureKit
 import SwiftUI
 
+/// 主畫面:只有「開始保護」。要調整才去設定頁(⌘,),不然一律用預設值。
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("ShareSafe").font(.title2.bold())
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("ShareSafe").font(.title2.bold())
+                Spacer()
+                SettingsLink {
+                    Label("設定", systemImage: "gearshape")
+                }
+            }
+
+            Text("分享畫面時,自動遮住 Email、電話、身分證字號等敏感資料,可在設定調整。")
+                .foregroundStyle(.secondary)
 
             if !model.hasPermission {
-                Button("授權螢幕錄製") { model.requestPermission() }
-            }
-
-            HStack {
-                Picker("要保護的視窗", selection: $model.selectedWindowID) {
-                    ForEach(model.windows, id: \.windowID) { w in
-                        Text("\(w.owningApplication?.applicationName ?? "?") — \(w.title ?? "")")
-                            .tag(Optional(w.windowID))
-                    }
+                HStack {
+                    Button("授權螢幕錄製") { model.requestPermission() }
+                    Text("保護整個螢幕時需要").font(.caption).foregroundStyle(.secondary)
                 }
-                .disabled(model.running)
-                Button("重新整理") { Task { await model.refreshWindows() } }
-                    .disabled(model.running)
             }
 
-            Picker("擷取倍率", selection: $model.captureScale) {
-                Text("1x(較快)").tag(CGFloat(1))
-                Text("2x(較清楚)").tag(CGFloat(2))
-            }
-            .pickerStyle(.segmented)
-            .disabled(model.running)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("自訂關鍵字(逗號或換行分隔,例如客戶名、專案代號)").font(.caption)
-                TextEditor(text: $model.keywordsText)
-                    .frame(height: 60)
-                    .border(.quaternary)
-                    .disabled(model.running)
-            }
-
-            HStack {
-                Button(model.running ? "停止" : "開始") {
-                    Task { model.running ? await model.stop() : await model.start() }
+            if model.running {
+                HStack(spacing: 8) {
+                    Circle().fill(.green).frame(width: 8, height: 8)
+                    Text("正在保護:\(model.target ?? "")").lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Button("更換畫面…") { model.chooseContent() }
+                    Button("停止保護") { Task { await model.stop() } }
+                }
+                Text("請在會議中分享「ShareSafe 分享視窗」。").font(.callout)
+            } else {
+                Button {
+                    model.chooseContent()
+                } label: {
+                    Text("開始保護").frame(maxWidth: .infinity)
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(!model.running && model.selectedWindowID == nil)
-                Spacer()
+                .controlSize(.extraLarge)
             }
 
             Text(model.status).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-            Spacer()
+            Spacer(minLength: 0)
         }
-        .padding(16)
-        .frame(minWidth: 460, minHeight: 320)
-        .task { await model.refreshWindows() }
+        .padding(20)
+        .frame(minWidth: 420, minHeight: 200)
+        .alert("要讓 ShareSafe 保護你的螢幕嗎?", isPresented: $model.askingMode) {
+            Button("保護視窗") { model.pick(.window) }
+            Button("保護整個螢幕") { model.pick(.display) }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("你可以保護整個螢幕或視窗。遮好的畫面會出現在「ShareSafe 分享視窗」,請在會議中分享那個視窗。")
+        }
+    }
+}
+
+/// 設定頁(選單「ShareSafe → 設定…」或 ⌘,)。改完自動儲存,下次開始保護時套用。
+struct SettingsView: View {
+    @EnvironmentObject var model: AppModel
+    @FocusState private var focusedKeyword: Int?
+    @State private var editing: ExtensionDictionary?
+
+    private let builtIns: [(SensitiveKind, String, String)] = [
+        (.email, "Email", "例如 alice@example.com"),
+        (.phone, "電話號碼", "手機、市話,含 +886 與分段寫法"),
+        (.nationalID, "身分證字號", "例如 A123456789"),
+        (.longDigits, "信用卡號與帳號", "信用卡號,以及連續 7 位以上的數字"),
+    ]
+
+    var body: some View {
+        Form {
+            Section("清晰度") {
+                Picker("清晰度", selection: $model.captureScale) {
+                    Text("高(建議)").tag(CGFloat(2))
+                    Text("標準").tag(CGFloat(1))
+                }
+                .pickerStyle(.radioGroup)
+                .labelsHidden()
+                Text("高:小字也能辨識,遮得比較準。標準:反應較快,適合電腦較慢或保護整個螢幕時使用。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .disabled(model.running)
+
+            Section {
+                Picker("遮蔽方式", selection: $model.maskAppearance) {
+                    ForEach(AppModel.MaskAppearance.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.radioGroup)
+                .labelsHidden()
+                Text("霧面:用字周圍的背景色蓋住,和背景融在一起,畫面較乾淨。黑色色塊:一眼就看得出哪裡被遮住。兩種都完全看不到底下的字。")
+                    .font(.caption).foregroundStyle(.secondary)
+            } header: {
+                Text("遮蔽方式")
+            }
+            .disabled(model.running)
+
+            Section("自動偵測") {
+                ForEach(builtIns, id: \.0) { kind, title, detail in
+                    Toggle(isOn: kindBinding(kind)) {
+                        Text(title)
+                        Text(detail)
+                    }
+                }
+            }
+            .disabled(model.running)
+
+            Section {
+                ForEach(ExtensionDictionary.all) { dict in
+                    // 點整列進入字典頁;開關自己處理點擊,不會跟著跳頁
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(dict.name)
+                            Text(dictionaryDetail(dict)).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        Toggle(dict.name, isOn: dictionaryBinding(dict.id))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .disabled(model.running)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { editing = dict }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHint("查看與編輯詞彙")
+                }
+            } header: {
+                Text("擴充字典")
+            } footer: {
+                Text("開啟後,字典裡的詞一出現在畫面上就會遮住。點選字典可以看完整內容並新增、修改。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                ForEach(model.keywordList.indices, id: \.self) { i in
+                    HStack {
+                        TextField("關鍵字", text: keywordBinding(i), prompt: Text("例如客戶名稱、專案代號"))
+                            .labelsHidden()
+                            .focused($focusedKeyword, equals: i)
+                        Button {
+                            model.keywordList.remove(at: i)
+                        } label: {
+                            Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("刪除這個關鍵字")
+                    }
+                }
+                Button {
+                    model.keywordList.append("")
+                    focusedKeyword = model.keywordList.count - 1
+                } label: {
+                    Label("新增關鍵字", systemImage: "plus.circle.fill")
+                }
+                .buttonStyle(.borderless)
+            } header: {
+                Text("自訂關鍵字")
+            } footer: {
+                Text("其他需要遮蔽的詞,不分大小寫。").font(.caption).foregroundStyle(.secondary)
+            }
+            .disabled(model.running)
+
+            if model.running {
+                Text("保護中無法修改,請先停止保護。").font(.caption).foregroundStyle(.orange)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 520, height: 680)
+        .sheet(item: $editing) { dict in
+            DictionaryEditorView(base: dict).environmentObject(model)
+        }
+    }
+
+    private func dictionaryDetail(_ dict: ExtensionDictionary) -> String {
+        let d = model.dictionary(dict)
+        var parts = [dict.summary]
+        if !d.entries.isEmpty { parts.append("共 \(d.entries.count) 個詞") }
+        if !d.patterns.isEmpty { parts.append("\(d.patterns.count) 條格式規則") }
+        if model.isEdited(dict.id) { parts.append("已修改") }
+        return parts.joined(separator: " · ")
+    }
+
+    private func kindBinding(_ kind: SensitiveKind) -> Binding<Bool> {
+        Binding(get: { model.enabledKinds.contains(kind) },
+                set: { on in if on { model.enabledKinds.insert(kind) } else { model.enabledKinds.remove(kind) } })
+    }
+
+    /// 刪除列的當下 SwiftUI 可能還會讀到舊索引,先檢查範圍避免當掉
+    private func keywordBinding(_ i: Int) -> Binding<String> {
+        Binding(get: { model.keywordList.indices.contains(i) ? model.keywordList[i] : "" },
+                set: { if model.keywordList.indices.contains(i) { model.keywordList[i] = $0 } })
+    }
+
+    private func dictionaryBinding(_ id: String) -> Binding<Bool> {
+        Binding(get: { model.enabledDictionaries.contains(id) },
+                set: { on in if on { model.enabledDictionaries.insert(id) } else { model.enabledDictionaries.remove(id) } })
     }
 }

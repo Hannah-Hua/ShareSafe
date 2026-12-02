@@ -8,7 +8,12 @@
 2. **簽章**:Target → Signing & Capabilities → Team 選你自己的(免費 Apple ID 即可)。
    用預設的 ad-hoc 簽章,每次重新編譯後「螢幕錄製」權限都會失效,需要重新授權。
 3. 第一次執行按「授權螢幕錄製」,授權後**重新開啟 App**。
-4. 選一個視窗 → 開始 → 會跳出「ShareSafe 分享視窗」,第一張驗證完成前是全黑(fail-closed)。
+4. 按「開始保護」→ 選「保護視窗」或「保護整個螢幕」→ 系統選擇器(和 Google Meet 同一個)在真實畫面上點選
+   → 立刻開始,會跳出「ShareSafe 分享視窗」,第一張驗證完成前是全黑(fail-closed)。
+   可以選其他桌面 / 全螢幕(F3)的視窗;擷取中按「更換畫面…」可直接換對象,分享視窗不會關掉,Meet 不會斷。
+   保護整個螢幕時會自動排除 ShareSafe 自己的視窗。在 Meet 一律分享「ShareSafe 分享視窗」。
+   清晰度(預設「高」)、遮蔽方式(預設霧面,可改黑色色塊)、自動偵測項目開關(預設全開)、擴充字典(預設全關)、自訂關鍵字都在「設定」頁(⌘,)調整,
+   會記住;不調整就用預設值。
 5. 每幀的處理紀錄寫在 `~/Library/Application Support/ShareSafe/metrics-*.csv`。
 
 > 不要把 build 輸出放在桌面或 iCloud 同步的資料夾底下(codesign 會因延伸屬性失敗)。
@@ -29,6 +34,8 @@
 | `ShareSafe/Pipeline/MotionEstimator.swift` | 捲動位移估計 | A(拆分後) |
 | `ShareSafe/Pipeline/OCRService.swift` | Vision OCR | B |
 | `ShareSafe/Pipeline/Detector.swift` | 正規式與關鍵字 | B |
+| `ShareSafe/Pipeline/MaskRefiner.swift` | 遮蔽框精修 | B |
+| `ShareSafe/Pipeline/ExtensionDictionary.swift` | 擴充字典(髒話、性相關、密碼金鑰、IP 網址、金額) | B |
 | `Tools/` | 測試資料產生器 | B |
 | `ShareSafe/Pipeline/FrameGate.swift` | fail-closed 狀態機 | C |
 | `ShareSafe/Pipeline/CoverageMap.swift` | 已驗證區域地圖 | C |
@@ -52,4 +59,8 @@
 - `generate_test_data.py`:產生虛構客戶 Excel、終端機 log、答案清單 `ground_truth.json`、自訂關鍵字 `keywords.txt`,輸出到 `Tools/out/`(已 gitignore)。子指令 `all` / `excel` / `log` / `stream`,相同 `--seed` 結果相同。
 - `leak_checker.py`:`ffmpeg` 切幀後,對每張圖 OCR + 與答案清單比對,統計洩漏,報告輸出到 `Tools/out/leak_report/<label>/`。規則刻意獨立於 App 的 `Detector`。先用 `--label baseline` 對未遮蔽的錄影校準檢查器本身。需要 `ffmpeg` 與 `swiftc`。
 - `vision_ocr.swift`:檢查器使用的獨立 Vision OCR 小工具,由 `leak_checker.py` 自動編譯。
+- `DetectorSelfTest/`:Detector 規則與 OCR 混淆字正規化的測試(不需 Vision,1 秒內)。
+- `OCRServiceSelfTest/`:在已知位置畫字後跑真的 Vision,驗證整幀 / ROI / 行內 subrect 的座標轉換,並比較 `.fast` 與 `.accurate` 耗時。
+- `MaskRenderSelfTest/`:遮蔽框精修(`MaskRefiner`,縮到剛好蓋住字)與霧面遮法的測試;加輸出路徑參數會產生「原圖 / 舊版黑框 / 新版霧面」對照圖。
+  以上的編譯指令寫在各自 `main.swift` 開頭,全部通過時結束碼為 0。
 - `Tools/.venv/`:本機 Python 虛擬環境(已 gitignore)。

@@ -35,6 +35,8 @@ struct TextLine: @unchecked Sendable {
 
 enum SensitiveKind: String, Sendable {
     case email, phone, nationalID, longDigits, keyword
+    /// 擴充字典(髒話、帳密金鑰等)命中的字
+    case dictionary
 }
 
 /// 要遮蔽的區域(B 產出)

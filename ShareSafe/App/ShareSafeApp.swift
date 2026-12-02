@@ -8,5 +8,10 @@ struct ShareSafeApp: App {
         WindowGroup {
             ContentView().environmentObject(model)
         }
+        .windowResizability(.contentSize)
+
+        Settings {
+            SettingsView().environmentObject(model)
+        }
     }
 }

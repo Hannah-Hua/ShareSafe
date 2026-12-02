@@ -1,5 +1,5 @@
 // Compositor.render 的效能量測(只量合成,不含 OCR)。在專案根目錄執行:
-//   swiftc -O ShareSafe/Render/Compositor.swift Tools/CompositorBenchmark/main.swift \
+//   swiftc -O ShareSafe/Render/Compositor.swift ShareSafe/Pipeline/MaskRefiner.swift Tools/CompositorBenchmark/main.swift \
 //     -o /tmp/compositor_bench && /tmp/compositor_bench
 
 import CoreVideo
@@ -47,8 +47,8 @@ func percentile(_ values: [Double], _ p: Double) -> Double {
     return sorted[min(sorted.count - 1, Int((p / 100 * Double(sorted.count - 1)).rounded()))]
 }
 
-/// 檢查輸出:每個框的四角與中心都是全黑,框外隨機取樣的點和原圖一樣
-func verify(_ image: CGImage, source: CVPixelBuffer, masks: [CGRect], rng: inout SeededRandom) -> Bool {
+/// 檢查輸出:每個框的四角與中心都是遮蔽色(solid 全黑、frosted 為周圍背景色(雜訊底約 127 的灰)),框外隨機取樣的點和原圖一樣
+func verify(_ image: CGImage, source: CVPixelBuffer, masks: [CGRect], solid: Bool, rng: inout SeededRandom) -> Bool {
     let w = image.width, h = image.height
     var out = [UInt8](repeating: 0, count: w * h * 4)
     let ctx = CGContext(data: &out, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
@@ -61,7 +61,9 @@ func verify(_ image: CGImage, source: CVPixelBuffer, masks: [CGRect], rng: inout
     for r in masks {
         let xs = [Int(r.minX.rounded(.up)), Int(r.midX), Int(r.maxX) - 1]
         let ys = [Int(r.minY.rounded(.up)), Int(r.midY), Int(r.maxY) - 1]
-        for x in xs { for y in ys where gray(x, y) != 0 { return false } }
+        // 霧面 = 框外一圈的背景色;雜訊背景沒有主色,會取平均(約 127);框會互相重疊,所以檢查範圍而不是同一個值
+        let ok: (Int) -> Bool = solid ? { $0 == 0 } : { (105...150).contains($0) }
+        for x in xs { for y in ys where !ok(gray(x, y)) { return false } }
     }
     CVPixelBufferLockBaseAddress(source, .readOnly)
     defer { CVPixelBufferUnlockBaseAddress(source, .readOnly) }
@@ -80,17 +82,19 @@ func verify(_ image: CGImage, source: CVPixelBuffer, masks: [CGRect], rng: inout
 let sizes = [(1710, 984), (1720, 1968), (3420, 1968)]
 let maskCounts = [0, 10, 40, 60, 80, 100, 150, 200]
 let warmup = 3, runs = 20
-let compositor = Compositor()
 var rng = SeededRandom(state: 7)
 
-print("解析度        遮蔽框   中位數     p95      換算 fps")
+// solid = 舊版實心黑、不精修;frosted = 預設的霧面 + MaskRefiner(隨機雜訊背景下精修不會縮框)
+let solid = Compositor(); solid.maskStyle = .solid; solid.refineMasks = false
+for (label, compositor) in [("solid", solid), ("frosted", Compositor())] {
+print("\n[\(label)]\n解析度        遮蔽框   中位數     p95      換算 fps")
 for (w, h) in sizes {
     let buffer = makeBuffer(width: w, height: h, rng: &rng)
     for count in maskCounts {
         let masks = makeMasks(count, width: w, height: h, rng: &rng)
         guard let first = compositor.render(buffer: buffer, masks: masks, covers: []),
-              verify(first, source: buffer, masks: masks, rng: &rng) else {
-            print("輸出錯誤:\(w)x\(h)、\(count) 個框,遮蔽框不是全黑或框外跟原圖不同")
+              verify(first, source: buffer, masks: masks, solid: compositor === solid, rng: &rng) else {
+            print("輸出錯誤:\(label) \(w)x\(h)、\(count) 個框,遮蔽框不是單一顏色或框外跟原圖不同")
             exit(1)
         }
         for _ in 0..<warmup { _ = compositor.render(buffer: buffer, masks: masks, covers: []) }
@@ -108,4 +112,5 @@ for (w, h) in sizes {
         print(String(format: "%@  %5d   %6.1f ms  %6.1f ms  %7.0f", size, count, median, p95, 1000 / median))
     }
 }
-print("輸出檢查全部通過(框內全黑、框外與原圖相同)")
+}
+print("輸出檢查全部通過(solid 框內全黑、frosted 框內為周圍背景色,框外與原圖相同)")

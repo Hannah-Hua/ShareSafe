@@ -5,8 +5,22 @@ import Foundation
 struct Detector: Detecting {
 
     var keywords: [String] = []
+    /// 要偵測的內建類型(設定頁的開關);預設全開
+    var enabledKinds: Set<SensitiveKind> = Self.builtInKinds
     /// 遮蔽框外擴的像素,避免字邊緣露出
     var padding: CGFloat = 3
+
+    /// 設定頁可以開關的內建類型
+    static let builtInKinds: Set<SensitiveKind> = [.email, .phone, .nationalID, .longDigits]
+
+    private var dictionaryMatchers: [ExtensionDictionary.Matcher] = []
+
+    init(keywords: [String] = [], enabledKinds: Set<SensitiveKind> = Self.builtInKinds,
+         dictionaries: [ExtensionDictionary] = []) {
+        self.keywords = keywords
+        self.enabledKinds = enabledKinds
+        self.dictionaryMatchers = dictionaries.map(ExtensionDictionary.Matcher.init)
+    }
 
     private struct Rule {
         let kind: SensitiveKind
@@ -22,7 +36,14 @@ struct Detector: Detecting {
         Rule(kind: .phone, regex: rx(#"(?<!\d)09\d{2}[-\s]?\d{3}[-\s]?\d{3}(?!\d)"#), useDigitNormalized: true),
         Rule(kind: .phone, regex: rx(#"\+886[-\s]?9\d{2}[-\s]?\d{3}[-\s]?\d{3}"#), useDigitNormalized: true),
         Rule(kind: .phone, regex: rx(#"(?<!\d)0\d{1,2}[-\s]\d{6,8}(?!\d)"#), useDigitNormalized: true),
-        Rule(kind: .nationalID, regex: rx(#"(?<![A-Za-z])[A-Z][12]\d{8}(?!\d)"#), useDigitNormalized: false),
+        // 市話分段(02-2720-8889、03-123-4567)與括號區碼((02)2720-8889)
+        Rule(kind: .phone, regex: rx(#"(?<!\d)0\d{1,2}[-\s]\d{3,4}[-\s]\d{4}(?!\d)"#), useDigitNormalized: true),
+        Rule(kind: .phone, regex: rx(#"[(（]0\d{1,2}[)）]\s?\d{3,4}[-\s]?\d{4}(?!\d)"#), useDigitNormalized: true),
+        // 正規化只把字母變數字:開頭字母若被換掉(O/I/S/B/Z/G),整串變 10 位數字,由 longDigits 接住
+        Rule(kind: .nationalID, regex: rx(#"(?<![A-Za-z])[A-Z][12]\d{8}(?!\d)"#), useDigitNormalized: true),
+        // 信用卡號分段寫時每段都不到 7 位,長數字規則接不住:4-4-4-(1~7) 與 Amex 4-6-5
+        Rule(kind: .longDigits, regex: rx(#"(?<!\d)\d{4}[-\s]\d{4}[-\s]\d{4}[-\s]\d{1,7}(?!\d)"#), useDigitNormalized: true),
+        Rule(kind: .longDigits, regex: rx(#"(?<!\d)\d{4}[-\s]\d{6}[-\s]\d{5}(?!\d)"#), useDigitNormalized: true),
         // 保守兜底:連續 7 位以上數字一律遮
         Rule(kind: .longDigits, regex: rx(#"\d{7,}"#), useDigitNormalized: true),
     ]
@@ -33,7 +54,7 @@ struct Detector: Detecting {
             let text = line.text
             let digitNorm = Self.normalizeDigits(text)
 
-            for rule in Self.rules {
+            for rule in Self.rules where enabledKinds.contains(rule.kind) {
                 let target = rule.useDigitNormalized ? digitNorm : text
                 let whole = NSRange(target.startIndex..., in: target)
                 for m in rule.regex.matches(in: target, range: whole) {
@@ -54,18 +75,32 @@ struct Detector: Detecting {
                     searchRange = r.upperBound..<text.endIndex
                 }
             }
+
+            for matcher in dictionaryMatchers {
+                for r in matcher.ranges(in: text) {
+                    out.append(MaskBox(rect: line.subrect(r).insetBy(dx: -padding, dy: -padding), kind: .dictionary))
+                }
+            }
         }
         return out
     }
 
-    /// 逐字元 1:1 正規化(長度不變)。TODO(B):補更多 OCR 常見混淆字,並加單元測試。
+    /// 逐字元 1:1 正規化(長度不變,Detector 靠這點把位置對回原字串)。
+    /// 只用在數字類規則,Email 不經過這裡。小寫只收 o、l:其他小寫字母在一般英文字裡太常見。
+    /// 測試:Tools/DetectorSelfTest。
     static func normalizeDigits(_ s: String) -> String {
         String(s.map { ch -> Character in
             switch ch {
-            case "O", "o", "Ｏ", "ｏ": return "0"
-            case "l", "I", "|", "Ｉ", "ｌ": return "1"
-            case "－", "–", "—": return "-"
+            case "O", "o", "Ｏ", "ｏ", "〇", "○", "Ø", "ø": return "0"
+            case "l", "I", "|", "Ｉ", "ｌ", "丨", "ǀ": return "1"
+            case "Z", "Ｚ": return "2"
+            case "S", "Ｓ": return "5"
+            case "G", "Ｇ": return "6"
+            case "B", "Ｂ": return "8"
+            // 各種橫線;中文 OCR 常把「-」讀成「一」或「ー」
+            case "－", "–", "—", "‐", "‑", "‒", "―", "−", "﹣", "─", "ー", "一": return "-"
             case "＋": return "+"
+            case "\u{3000}": return " "
             default:
                 if let v = ch.wholeNumberValue, ch.unicodeScalars.first!.value >= 0xFF10,
                    ch.unicodeScalars.first!.value <= 0xFF19 {
