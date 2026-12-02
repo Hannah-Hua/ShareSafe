@@ -32,6 +32,48 @@ enum MaskRefiner {
         return refine(rect, in: image, padding: padding) ?? rect
     }
 
+    /// 遮蔽框周圍的背景色(sRGB,0~1),給霧面遮法用:框外一圈 ring 像素裡最常見的顏色。
+    /// 沒有明顯的主色(照片、漸層)時用這圈的平均色。結果一定是單一顏色,不帶任何字形資訊。
+    static func backgroundColor(around rect: CGRect, in buffer: CVPixelBuffer, ring: Int = 4) -> (r: CGFloat, g: CGFloat, b: CGFloat)? {
+        guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA else { return nil }
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer)?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        let bpr = CVPixelBufferGetBytesPerRow(buffer)
+        let w = CVPixelBufferGetWidth(buffer), h = CVPixelBufferGetHeight(buffer)
+
+        let inner = rect.integral
+        let outer = inner.insetBy(dx: -CGFloat(ring), dy: -CGFloat(ring))
+            .intersection(CGRect(x: 0, y: 0, width: w, height: h)).integral
+        guard !outer.isNull, !outer.isEmpty else { return nil }
+
+        // 顏色量化成每通道 16 階(共 4096 個 bucket),記錄每個 bucket 的數量與顏色總和
+        var count = [Int](repeating: 0, count: 4096)
+        var sumR = count, sumG = count, sumB = count
+        var all = (0, 0, 0), n = 0
+        let ix0 = Int(inner.minX), ix1 = Int(inner.maxX), iy0 = Int(inner.minY), iy1 = Int(inner.maxY)
+        for y in Int(outer.minY)..<Int(outer.maxY) {
+            let rowInside = y >= iy0 && y < iy1
+            for x in Int(outer.minX)..<Int(outer.maxX) {
+                if rowInside && x >= ix0 && x < ix1 { continue }
+                let p = base + y * bpr + x * 4
+                let b = Int(p[0]), g = Int(p[1]), r = Int(p[2])
+                let key = (r >> 4) << 8 | (g >> 4) << 4 | (b >> 4)
+                count[key] += 1
+                sumR[key] += r; sumG[key] += g; sumB[key] += b
+                all = (all.0 + r, all.1 + g, all.2 + b); n += 1
+            }
+        }
+        guard n > 0 else { return nil }
+        let (r, g, b): (Int, Int, Int)
+        if let top = count.indices.max(by: { count[$0] < count[$1] }), Double(count[top]) / Double(n) >= 0.3 {
+            (r, g, b) = (sumR[top] / count[top], sumG[top] / count[top], sumB[top] / count[top])
+        } else {
+            (r, g, b) = (all.0 / n, all.1 / n, all.2 / n)
+        }
+        return (CGFloat(r) / 255, CGFloat(g) / 255, CGFloat(b) / 255)
+    }
+
     struct LumaView {
         let base: UnsafePointer<UInt8>
         let bytesPerRow: Int

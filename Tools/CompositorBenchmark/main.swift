@@ -47,7 +47,7 @@ func percentile(_ values: [Double], _ p: Double) -> Double {
     return sorted[min(sorted.count - 1, Int((p / 100 * Double(sorted.count - 1)).rounded()))]
 }
 
-/// 檢查輸出:每個框的四角與中心都是遮蔽色(solid 全黑、frosted 約 221 的淺灰),框外隨機取樣的點和原圖一樣
+/// 檢查輸出:每個框的四角與中心都是遮蔽色(solid 全黑、frosted 為周圍背景色(雜訊底約 127 的灰)),框外隨機取樣的點和原圖一樣
 func verify(_ image: CGImage, source: CVPixelBuffer, masks: [CGRect], solid: Bool, rng: inout SeededRandom) -> Bool {
     let w = image.width, h = image.height
     var out = [UInt8](repeating: 0, count: w * h * 4)
@@ -61,8 +61,8 @@ func verify(_ image: CGImage, source: CVPixelBuffer, masks: [CGRect], solid: Boo
     for r in masks {
         let xs = [Int(r.minX.rounded(.up)), Int(r.midX), Int(r.maxX) - 1]
         let ys = [Int(r.minY.rounded(.up)), Int(r.midY), Int(r.maxY) - 1]
-        // CoreImage 在線性色彩空間平均與疊白,雜訊背景的霧面實測約 221;框會互相重疊,所以檢查範圍而不是同一個值
-        let ok: (Int) -> Bool = solid ? { $0 == 0 } : { (210...232).contains($0) }
+        // 霧面 = 框外一圈的背景色;雜訊背景沒有主色,會取平均(約 127);框會互相重疊,所以檢查範圍而不是同一個值
+        let ok: (Int) -> Bool = solid ? { $0 == 0 } : { (105...150).contains($0) }
         for x in xs { for y in ys where !ok(gray(x, y)) { return false } }
     }
     CVPixelBufferLockBaseAddress(source, .readOnly)
@@ -113,4 +113,4 @@ for (w, h) in sizes {
     }
 }
 }
-print("輸出檢查全部通過(solid 框內全黑、frosted 框內為霧面淺灰,框外與原圖相同)")
+print("輸出檢查全部通過(solid 框內全黑、frosted 框內為周圍背景色,框外與原圖相同)")

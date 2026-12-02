@@ -34,19 +34,21 @@ func makeBuffer(_ fill: (UnsafeMutablePointer<UInt8>, Int) -> Void) -> CVPixelBu
     return b
 }
 
-/// 白底深灰字(像 GitHub 頁面);回傳每行每個字元的位置
-func render(_ items: [(String, CGFloat, CGFloat, CGFloat)]) -> (CVPixelBuffer, [Glyphs]) {
+/// 底色 background、字色 ink(預設白底深灰字,像 GitHub 頁面);回傳每行每個字元的位置
+func render(_ items: [(String, CGFloat, CGFloat, CGFloat)],
+            background: CGColor = CGColor(gray: 1, alpha: 1),
+            ink: CGColor = CGColor(red: 0.12, green: 0.14, blue: 0.16, alpha: 1)) -> (CVPixelBuffer, [Glyphs]) {
     var glyphs: [Glyphs] = []
     let buffer = makeBuffer { base, bpr in
         let ctx = CGContext(data: base, width: width, height: height, bitsPerComponent: 8, bytesPerRow: bpr,
                             space: CGColorSpaceCreateDeviceRGB(),
                             bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
-        ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+        ctx.setFillColor(background)
         ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
         for (text, x, top, size) in items {
             let font = CTFontCreateWithName("Helvetica" as CFString, size, nil)
             let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [
-                .font: font, .foregroundColor: CGColor(red: 0.12, green: 0.14, blue: 0.16, alpha: 1)]))
+                .font: font, .foregroundColor: ink]))
             var ascent: CGFloat = 0, descent: CGFloat = 0
             CTLineGetTypographicBounds(line, &ascent, &descent, nil)
             ctx.textPosition = CGPoint(x: x, y: CGFloat(height) - top - ascent)
@@ -154,7 +156,7 @@ if let r = phoneBox.first.map({ MaskRefiner.refine($0, in: page) }) {
     } }
     report(hi - lo <= 1, "霧面框內單一顏色", "框內亮度 \(lo)–\(hi)(字還在的話會差好幾階)")
     let sample = (Int(r.minY) + Int(r.maxY)) / 2 * width * 4 + Int(r.midX) * 4
-    report(out[sample] > 200, "霧面是淺色", "框中央亮度 \(out[sample])")
+    report(out[sample] >= 253, "霧面等於周圍背景色(白底)", "框中央 \(out[sample]),背景 255")
     var diff = 0
     for y in 0..<height { for x in 0..<width where !r.insetBy(dx: -1, dy: -1).contains(CGPoint(x: x, y: y)) {
         let i = (y * width + x) * 4
@@ -171,6 +173,27 @@ if let r = phoneBox.first.map({ MaskRefiner.refine($0, in: page) }) {
         let v = Int(multi[(y * width + x) * 4]); lo = min(lo, v); hi = max(hi, v)
     } }
     report(hi - lo <= 1, "多框合成時電話框單一顏色", "框內亮度 \(lo)–\(hi),共 \(rawBoxes.count) 個框")
+}
+
+// 霧面在其他底色上:框要等於該底色(看周圍背景,不是看字的顏色)
+let themes: [(String, UInt32, UInt32)] = [("淺灰底", 0xF6F8FA, 0x1F2328), ("深色主題", 0x0D1117, 0xE6EDF3)]
+for (name, bgHex, inkHex) in themes {
+    func cg(_ h: UInt32) -> CGColor {
+        CGColor(srgbRed: CGFloat(h >> 16 & 0xFF) / 255, green: CGFloat(h >> 8 & 0xFF) / 255, blue: CGFloat(h & 0xFF) / 255, alpha: 1)
+    }
+    let (buf, _) = render([("Tel 0912-345-678 ok", 60, 120, 56)], background: cg(bgHex), ink: cg(inkHex))
+    guard let box = phoneDetector.maskBoxes(for: ocr(buf)).first(where: { $0.kind == .phone }) else {
+        report(false, "霧面(\(name))", "沒偵測到電話"); continue
+    }
+    let px = pixels(compositor.render(buffer: buf, masks: [box.rect], covers: [])!)
+    let r = MaskRefiner.refine(box.rect, in: buf)
+    var worst = 0
+    let want = [Int(bgHex >> 16 & 0xFF), Int(bgHex >> 8 & 0xFF), Int(bgHex & 0xFF)]
+    for y in Int(r.minY) + 1..<Int(r.maxY) - 1 { for x in Int(r.minX) + 1..<Int(r.maxX) - 1 {
+        let i = (y * width + x) * 4
+        for c in 0..<3 { worst = max(worst, abs(Int(px[i + c]) - want[c])) }
+    } }
+    report(worst <= 2, "霧面等於周圍背景色(\(name))", "框內每個像素與底色最多差 \(worst)")
 }
 
 // MARK: - 5. 效能:2x 擷取常見大小、200 個框

@@ -21,7 +21,7 @@ final class AppModel: ObservableObject {
     enum MaskAppearance: String, CaseIterable {
         case frosted, solid
         var title: String { self == .frosted ? "霧面(預設)" : "黑色色塊" }
-        var style: Compositor.MaskStyle { self == .frosted ? .frosted(whiteness: 0.6) : .solid }
+        var style: Compositor.MaskStyle { self == .frosted ? .frosted(whiteness: 0) : .solid }
     }
     @Published var maskAppearance: MaskAppearance =
         defaults.string(forKey: "maskAppearance").flatMap(MaskAppearance.init(rawValue:)) ?? .frosted {
