@@ -70,6 +70,28 @@ func expectNoMask(_ text: String, keywords: [String] = []) {
 }
 
 expectMasked("Email: alice.chen@example.com 謝謝", "alice.chen@example.com", .email)
+// Vision 會在 @ 前後插空白
+expectMasked("david.wang @example.org", "david.wang @example.org", .email)
+expectMasked("zhihao.lee+work @example.net", "zhihao.lee+work @example.net", .email)
+expectMasked("kwu69@ example.org", "kwu69@ example.org", .email)
+// 被欄位或視窗邊緣切到的市話片段
+expectMasked("@example.org", "@example.org", .email)
+expectMasked("mple.co.uk", "mple.co.uk", .email)
+expectMasked(".org", ".org", .email)
+expectMasked("1 395 376", "1 395 376", .phone)
+expectMasked("9-600", "9-600", .phone)
+expectMasked("1395 376", "1395 376", .phone)
+expectMasked("+880 941 395 316", "+880 941 395 316", .phone)
+expectMasked("8 963", "8 963", .phone)
+expectNoMask("v1.5.5")
+expectNoMask("Project-Falcon")
+expectNoMask("2026-02-17")
+expectMasked("02-19655", "02-19655", .phone)
+expectMasked("+886 950 533 1", "+886 950 533 1", .phone)
+expectMasked("02-6572-0", "02-6572-0", .phone)
+expectMasked("04-0640-1", "04-0640-1", .phone)
+expectNoMask("建立日期 2026-11-21")
+expectNoMask("版本 v1.5.5 完成度 78%")
 expectMasked("Mobile 0912-345-678", "0912-345-678", .phone)
 expectMasked("Mobile 0912 345 678", "0912 345 678", .phone)
 expectMasked("手機 O9l2-345-678", "O9l2-345-678", .phone)           // OCR 把 0 讀成 O、1 讀成 l
@@ -80,6 +102,16 @@ expectMasked("公司 02-27208889", "02-27208889", .phone)
 expectMasked("公司 02-2720-8889", "02-2720-8889", .phone)          // 分段寫法沒有 7 位連續數字
 expectMasked("公司 03-123-4567", "03-123-4567", .phone)
 expectMasked("公司 (02)2720-8889", "(02)2720-8889", .phone)
+// 12/2 終端機 dump 的實際 OCR 輸出:@ 讀成 C、市話開頭 0 讀成 9
+expectMasked("login ok user=jason.lin+workCexample.com ip=10.0.3.4", "jason.lin+workCexample.com", .email)
+expectMasked("login ok user=mliu45Cexample.net ip=10.0.6.156", "mliu45Cexample.net", .email)
+// 第四輪 dump:@ 讀成 p/P
+expectMasked("1ogin ok user=dchen9pexample.org ip=10.0.0.24", "dchen9pexample.org", .email)
+expectMasked("1ogin ok user=shufen.changPexample.com ip=10.0.9.153", "shufen.changPexample.com", .email)
+// 第四輪 dump:關鍵字 Helios-API 被讀成 Hel10S-API
+expectMasked("deploy Hel10S-API v4.6.9 ok in 6.1s", "Hel10S-API", .keyword, keywords: ["Helios-API"])
+expectMasked("[21:00:58] DEBUG contact 林志豪93-782-4896 北辰顧問有限公司", "93-782-4896", .phone)
+expectMasked("[21:02:27] DEBUG contact 王佩珊 94-3699-5777 北辰顧問有限公司", "94-3699-5777", .phone)
 expectMasked("公司 （０２）２７２０－８８８９", "（０２）２７２０－８８８９", .phone)
 expectMasked("身分證 A123456789", "A123456789", .nationalID)
 expectMasked("身分證 A1234S6789", "A1234S6789", .nationalID)       // OCR 把 5 讀成 S

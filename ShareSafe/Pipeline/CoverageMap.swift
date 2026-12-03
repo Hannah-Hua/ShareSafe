@@ -23,17 +23,47 @@ struct CoverageMap {
     mutating func invalidateAll() { verified = Array(repeating: false, count: cols * rows) }
 
     /// 捲動:整體垂直平移 dy 像素(正值=內容往下),新露出的那條自動變成未驗證。
-    /// TODO(C):dy 不是 cell 整數倍時的處理(目前四捨五入到格子)。
+    ///
+    /// dy 不是 cell 整數倍時,平移後的每個格子會橫跨來源的兩個格子,
+    /// 只有「兩個來源格子都已驗證」才算已驗證(保守:寧可多驗證一次,不可漏)。
+    /// dy 取整到像素;出界的來源一律視為未驗證。
     mutating func shiftVertically(by dy: CGFloat) {
-        let d = Int((dy / CGFloat(cell)).rounded())
-        guard d != 0 else { return }
+        let px = Int(dy.rounded())
+        guard px != 0 else { return }
+        // floor 除法:負的 dy 也成立,rem 一律落在 0..<cell
+        var d = px / cell
+        var rem = px % cell
+        if rem < 0 { rem += cell; d -= 1 }
         var next = Array(repeating: false, count: cols * rows)
         for r in 0..<rows {
-            let src = r - d
-            guard src >= 0, src < rows else { continue }
-            for c in 0..<cols { next[r * cols + c] = verified[src * cols + c] }
+            // 目的格子 r 涵蓋的來源像素 = [(r-d)*cell - rem, (r-d+1)*cell - rem) → 來源格子 r-d-1(若 rem>0)與 r-d
+            let a = r - d
+            let b = a - 1
+            guard a >= 0, a < rows else { continue }
+            if rem == 0 {
+                for c in 0..<cols { next[r * cols + c] = verified[a * cols + c] }
+            } else {
+                guard b >= 0 else { continue }
+                for c in 0..<cols { next[r * cols + c] = verified[a * cols + c] && verified[b * cols + c] }
+            }
         }
         verified = next
+    }
+
+    /// 全部已驗證(測試與診斷用)
+    var isFullyVerified: Bool { !verified.contains(false) }
+
+    /// 尚未驗證的區域,垂直相鄰且左右邊界相同的列會合併成一塊(像素座標、左上角原點)
+    func unverifiedBands() -> [CGRect] {
+        var out: [CGRect] = []
+        for rect in unverifiedRects() {
+            if let i = out.indices.last(where: { out[$0].maxY == rect.minY && out[$0].minX == rect.minX && out[$0].width == rect.width }) {
+                out[i].size.height += rect.height
+            } else {
+                out.append(rect)
+            }
+        }
+        return out
     }
 
     /// 尚未驗證的區域(逐列合併相鄰格子,像素座標、左上角原點)

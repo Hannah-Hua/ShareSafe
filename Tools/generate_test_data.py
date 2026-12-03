@@ -19,6 +19,7 @@
 import argparse
 import json
 import random
+import re
 import string
 import sys
 import time
@@ -45,15 +46,24 @@ FULLWIDTH = str.maketrans("0123456789-", "０１２３４５６７８９－")
 class Truth:
     """收集「哪些字串是敏感的」與「哪些是不該遮的誘餌」。"""
 
-    def __init__(self):
+    def __init__(self, money_sensitive=False):
         self.items = []
         self.decoys = []
+        # True:金額算敏感(App 開了「金額」字典時用),答案清單記成 money;False:金額是不該遮的誘餌
+        self.money_sensitive = money_sensitive
 
     def add(self, kind, value, normalized, source):
         self.items.append({"kind": kind, "value": value, "normalized": normalized, "source": source})
 
     def decoy(self, value, source):
         self.decoys.append({"value": value, "source": source})
+
+    def price(self, value, source):
+        """金額:依 money_sensitive 記成敏感(normalized = nt$ + 純數字)或誘餌。"""
+        if self.money_sensitive:
+            self.add("money", value, "nt$" + re.sub(r"\D", "", value), source)
+        else:
+            self.decoy(value, source)
 
 
 # ---------------------------------------------------------------- 單項產生器
@@ -157,7 +167,8 @@ def build_excel(path, rows, seed, font_size, hard, truth):
         truth.add("phone", tel_text, tel_norm, src)
         truth.add("nationalID", nid, nid, src)
         truth.add("keyword", project, project.lower(), src)
-        for k in ("price", "date", "version", "percent"):
+        truth.price(decoy["price"], src)
+        for k in ("date", "version", "percent"):
             truth.decoy(decoy[k], src)
 
     for col, width in zip("ABCDEFGHIJKL", [10, 10, 34, 18, 16, 14, 26, 18, 14, 12, 8, 8]):
@@ -217,7 +228,8 @@ def make_log_lines(count, seed, truth, start=None, hard=False):
         elif kind == "payment":
             d = make_decoys(rng)
             lines.append(f"[{stamp}] INFO  payment {d['price']} date={d['date']} progress={d['percent']}")
-            for k in ("price", "date", "percent"):
+            truth.price(d["price"], src)
+            for k in ("date", "percent"):
                 truth.decoy(d[k], src)
         elif kind == "contact":
             name, (tel, norm) = make_name(rng), make_landline(rng)
@@ -256,13 +268,15 @@ def main():
     p.add_argument("--lines", type=int, default=300, help="log 行數")
     p.add_argument("--font-size", type=int, default=12, help="Excel 字級(測不同字級)")
     p.add_argument("--hard", action="store_true", help="加入困難格式(全形數字、O/0 混淆)")
+    p.add_argument("--money-sensitive", action="store_true",
+                   help="金額(NT$ 1,234)記成敏感答案(kind=money)而不是誘餌;App 開了「金額」字典時用,檢查器加 --kinds ...,money")
     p.add_argument("--rate", type=float, default=2.0, help="stream 每秒行數")
     p.add_argument("--count", type=int, default=200, help="stream 總行數")
     a = p.parse_args()
 
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    truth = Truth()
+    truth = Truth(a.money_sensitive)
 
     if a.command in ("all", "excel"):
         build_excel(out / "customers.xlsx", a.rows, a.seed, a.font_size, a.hard, truth)
@@ -274,7 +288,7 @@ def main():
         print(f"已產生 {out / 'terminal_log.txt'}  ({a.lines} 行)")
 
     if a.command == "stream":
-        truth = Truth()
+        truth = Truth(a.money_sensitive)
         lines = make_log_lines(a.count, a.seed, truth, start=datetime.now(), hard=a.hard)
         write_truth(out, truth, a.seed)  # 先寫答案,再慢慢印
         write_keywords(out)
