@@ -77,8 +77,6 @@ struct ContentView: View {
         // 預設寬 600(見 ShareSafeApp 的 defaultSize),可以拉寬拉窄,最窄 400;長的說明文字自動換行
         .frame(minWidth: 400, maxWidth: .infinity, minHeight: 200, maxHeight: .infinity, alignment: .topLeading)
         .background(WindowAccessor { window in
-            // 可以被拉進別的 App 的全螢幕畫面(拉進目前畫面見 NSWindow.bringToCurrentSpace)
-            window.collectionBehavior.insert(.fullScreenAuxiliary)
             model.mainWindow = window
             // 系統會記住上次的視窗大小,優先於 defaultSize;舊版存的大小(太寬或太窄)只在這版第一次開啟時重設成寬 600,
             // 之後使用者自己調的大小照常記住

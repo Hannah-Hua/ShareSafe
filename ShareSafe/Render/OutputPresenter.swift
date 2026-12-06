@@ -47,8 +47,6 @@ final class OutputPresenter: FramePresenting, @unchecked Sendable {
         w.title = "ShareSafe 分享視窗(請在 Meet 分享這個視窗)"
         w.contentView = view
         w.isReleasedWhenClosed = false
-        // 可以被拉進別的 App 的全螢幕畫面(拉進目前畫面見 NSWindow.bringToCurrentSpace)
-        w.collectionBehavior = [.fullScreenAuxiliary]
         w.center()
         w.makeKeyAndOrderFront(nil)
         window = w
@@ -58,13 +56,11 @@ final class OutputPresenter: FramePresenting, @unchecked Sendable {
 
     var isOpen: Bool { window != nil }
 
-    /// 把分享視窗叫到最前面(縮到 Dock 的也還原),讓使用者可以直接在上面框選或 ⌥ 點擊。
-    /// 使用者在別的桌面(或別的 App 全螢幕)時,視窗直接浮到現在這個桌面,不切換畫面:
-    /// 視窗設了 .moveToActiveSpace,先在目前桌面叫出來,再啟用 App(此時 key window 就在目前桌面,系統不會跳走)
+    /// 把分享視窗叫到最前面(縮到 Dock 的也還原),讓使用者可以直接在上面框選或 ⌥ 點擊
     @MainActor
     func bringToFront() {
         guard let window else { return }
-        window.bringToCurrentSpace()
+        window.bringToFront()
     }
 
     /// 換了保護的內容(例如換視窗):同一個視窗改比例,不關掉,Meet 的分享才不會斷

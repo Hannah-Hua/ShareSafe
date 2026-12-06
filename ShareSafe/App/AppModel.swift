@@ -233,11 +233,11 @@ final class AppModel: ObservableObject {
     /// 主畫面的視窗(ContentView 出現時登記)
     weak var mainWindow: NSWindow?
 
-    /// 打開主畫面:開著(含縮到 Dock)就直接浮到目前桌面,不會再開一個;
+    /// 打開主畫面:開著(含縮到 Dock)就叫到最前面,不會再開一個;
     /// 已經關掉才請 SwiftUI 開(主畫面是 Window 場景,SwiftUI 也只會有一個)
     func showMainWindow(open: OpenWindowAction) {
         if let w = mainWindow, w.isVisible || w.isMiniaturized {
-            w.bringToCurrentSpace()
+            w.bringToFront()
         } else {
             open(id: "main")
             NSApp.activate(ignoringOtherApps: true)
