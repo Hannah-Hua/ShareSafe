@@ -47,7 +47,8 @@ final class Compositor: @unchecked Sendable {
     var refineMasks = true
 
     /// 不改 Metal:實測(Tools/CompositorBenchmark)2x、200 個框也只要約 15 ms,OCR 每幀 240~610 ms 才是瓶頸。
-    func render(buffer: CVPixelBuffer, masks: [CGRect], covers: [CGRect]) -> CGImage? {
+    /// fixed:使用者手動框的固定遮蔽區。和 masks 用同一種遮法(霧面 / 黑色色塊),但不精修(整塊都要遮住)
+    func render(buffer: CVPixelBuffer, masks: [CGRect], covers: [CGRect], fixed: [CGRect] = []) -> CGImage? {
         let frame = CIImage(cvPixelBuffer: buffer)
         let extent = frame.extent
         // 像素左上角原點 → CoreImage 左下角原點
@@ -56,7 +57,7 @@ final class Compositor: @unchecked Sendable {
                 .intersection(extent)
             return ci.isNull || ci.isEmpty ? nil : ci
         }
-        let maskRects = refineMasks ? masks.map { MaskRefiner.refine($0, in: buffer) } : masks
+        let maskRects = (refineMasks ? masks.map { MaskRefiner.refine($0, in: buffer) } : masks) + fixed
         var blocks: [CIImage]
         switch maskStyle {
         case .solid:

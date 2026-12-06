@@ -16,10 +16,12 @@
    會記住;不調整就用預設值。
    **分享中的講者控制**:
    - 緊急遮蔽:任何時候按 `⌃⌥⌘B`(或主視窗、選單列的「暫停畫面」),分享視窗立刻全黑,再按一次恢復。
-   - 固定遮蔽區:在分享視窗上拖曳框出一塊,這塊一律遮住(實心黑,不靠 OCR);換保護對象或停止時清除。
+   - 固定遮蔽區:在分享視窗上拖曳框出一塊,這塊一律遮住(和遮蔽方式設定相同,預設霧面;不靠 OCR、不縮小);換保護對象或停止時清除。
    - 解除誤遮:按住 `⌥` 點遮蔽框,那段字加入「不遮清單」(設定頁可移除);`⌥` 點固定遮蔽區則刪除它。
    - 通知:保護整個螢幕時預設排除通知中心,LINE、Slack 等通知不會出現在分享畫面(設定頁可關)。
    - 選單列圖示:看狀態、暫停、換畫面、停止,不用切回主視窗。
+   - 浮動狀態小窗:保護中才出現,浮在所有視窗與桌面最上層,可暫停、停止。有瀏海的 MacBook 切到選單很多的 App 時,
+     選單列圖示會被系統藏到瀏海後面,這個小窗一定看得到;它設定成任何螢幕擷取都拍不到,與會者看不到。
 5. 診斷:設環境變數 `SHARESAFE_DUMP_DIR=/某資料夾` 後執行,位移估計失敗的前後幀會存成 PNG(最多 12 組),可離線重播分析。
 6. 每幀的處理紀錄寫在 `~/Library/Application Support/ShareSafe/metrics-*.csv`。
 
@@ -56,7 +58,7 @@ Excel 的平滑捲動是子像素位移、逐列比對也對不上。`CoverageMa
 | `ShareSafe/Pipeline/ExtensionDictionary.swift` | 擴充字典(髒話、性相關、密碼金鑰、IP 網址、金額) | B |
 | `ShareSafe/App/DictionaryEditorView.swift` | 擴充字典編輯頁(檢視、新增、修改、刪除詞彙) | B |
 | `ShareSafe/Controls/` | 講者控制:緊急遮蔽快捷鍵、固定遮蔽區、不遮清單(`ProtectionControls`、`GlobalHotKey`) | B |
-| `ShareSafe/App/MenuBarContent.swift` | 選單列圖示的選單 | B |
+| `ShareSafe/App/MenuBarContent.swift`、`StatusPanel.swift` | 選單列圖示的選單、保護中的浮動狀態小窗 | B |
 | `ShareSafe/App/`(其餘) | 主畫面、設定頁、`AppModel` | 全員 |
 | `Tools/` | 測試資料產生器 | B |
 | `ShareSafe/Pipeline/FrameGate.swift` | fail-closed 閘門:畫面沒變不處理、有變動整幀 OCR 後才輸出(局部更新尚未做,見 TestMatrix.md) | C |
@@ -90,7 +92,7 @@ Excel 的平滑捲動是子像素位移、逐列比對也對不上。`CoverageMa
 - `FrameGateSelfTest/`:`FrameGate` 與 `CoverageMap`(假 OCR + 合成畫面):每次輸出敏感行都必須被蓋住、沒變的幀不處理、OCR 失敗不輸出、狀態分類、整幀漏讀由複查補上、視窗縮放重新驗證、快速連續變動只處理最新幀。
 - `MotionEstimatorSelfTest/`:用合成圖驗證捲動位移 `dy` 的正負號與殘差檢查。
 - `MetricsLoggerSelfTest/`:驗證 CSV 的 fps、延遲、CPU/GPU 欄位。
-- `PresenterControlsSelfTest/`:講者控制的測試:分享視窗座標換算(含黑邊)、固定遮蔽區合成成實心黑、不遮清單(含 Email 片段框)、快捷鍵註冊。
+- `PresenterControlsSelfTest/`:講者控制的測試:分享視窗座標換算(含黑邊)、固定遮蔽區合成(霧面蓋掉底下的字、黑色色塊整塊實心黑,都不縮小)、不遮清單(含 Email 片段框)、快捷鍵註冊。
 - `CompositorBenchmark/`:量測不同解析度、遮蔽框數量下 `Compositor` 的每幀耗時。
   以上的編譯指令寫在各自 `main.swift` 開頭,全部通過時結束碼為 0。
 - `summarize_metrics.py`:整理 `metrics-*.csv`,分開統計每次執行的 OCR 時間,以及 OCR 以外(Detector + Compositor)的時間。

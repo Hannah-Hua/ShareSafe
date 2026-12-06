@@ -119,15 +119,19 @@ report(ctl.box(at: CGPoint(x: 5, y: 10)) != nil, "連續 4000 個框後仍查得
 ctl.clearRecent()
 report(ctl.box(at: CGPoint(x: 5, y: 10)) == nil, "清除最近結果(換保護對象時)")
 
-// MARK: - 固定遮蔽區會被合成成實心黑
+// MARK: - 固定遮蔽區的合成(霧面 / 黑色色塊)
 
-func whiteBuffer(_ w: Int, _ h: Int) -> CVPixelBuffer {
+/// 白底,右上角那塊(固定遮蔽區)裡畫一個黑色方塊當作「字」
+func pageBuffer(_ w: Int, _ h: Int) -> CVPixelBuffer {
     var pb: CVPixelBuffer?
     CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32BGRA,
                         [kCVPixelBufferCGImageCompatibilityKey: true, kCVPixelBufferCGBitmapContextCompatibilityKey: true] as CFDictionary, &pb)
     let b = pb!
     CVPixelBufferLockBaseAddress(b, [])
-    memset(CVPixelBufferGetBaseAddress(b), 255, CVPixelBufferGetBytesPerRow(b) * h)
+    let base = CVPixelBufferGetBaseAddress(b)!.assumingMemoryBound(to: UInt8.self)
+    let bpr = CVPixelBufferGetBytesPerRow(b)
+    memset(base, 255, bpr * h)
+    for y in 15..<35 { for x in 280..<320 { let p = base + y * bpr + x * 4; p[0] = 0; p[1] = 0; p[2] = 0 } }
     CVPixelBufferUnlockBaseAddress(b, [])
     return b
 }
@@ -138,20 +142,32 @@ func pixel(_ img: CGImage, _ x: Int, _ y: Int) -> (Int, Int, Int) {
     let p = ctx.data!.assumingMemoryBound(to: UInt8.self) + (y * img.width + x) * 4   // 左上角原點
     return (Int(p[0]), Int(p[1]), Int(p[2]))
 }
+func isWhite(_ p: (Int, Int, Int)) -> Bool { p.0 >= 250 && p.1 >= 250 && p.2 >= 250 }
+func isBlack(_ p: (Int, Int, Int)) -> Bool { p.0 <= 5 && p.1 <= 5 && p.2 <= 5 }
 
 let fc = ProtectionControls()
-fc.addFixedRegion(CGRect(x: 0.5, y: 0, width: 0.5, height: 0.25))       // 右上角那一塊(例如通知或某一欄)
-let buf = whiteBuffer(400, 200)
+fc.addFixedRegion(CGRect(x: 0.5, y: 0, width: 0.5, height: 0.25))       // 右上角那一塊(例如某一欄)
+let buf = pageBuffer(400, 200)
 let fixedPx = fc.fixedPixelRects(for: CGSize(width: 400, height: 200))
 report(fixedPx == [CGRect(x: 200, y: 0, width: 200, height: 50)], "固定遮蔽區換成像素", "\(fixedPx)")
-let comp = Compositor()
-if let out = comp.render(buffer: buf, masks: [], covers: fixedPx) {
-    report(pixel(out, 300, 25) == (0, 0, 0), "固定遮蔽區裡是實心黑", "\(pixel(out, 300, 25))")
-    report(pixel(out, 300, 10) == (0, 0, 0), "固定遮蔽區上緣也是黑(y 方向沒翻錯)", "\(pixel(out, 300, 10))")
-    report(pixel(out, 100, 25) == (255, 255, 255), "固定遮蔽區外不受影響", "\(pixel(out, 100, 25))")
-    report(pixel(out, 300, 150) == (255, 255, 255), "下方不受影響", "\(pixel(out, 300, 150))")
+
+let frosted = Compositor()          // 預設霧面
+if let out = frosted.render(buffer: buf, masks: [], covers: [], fixed: fixedPx) {
+    report(isWhite(pixel(out, 300, 25)), "霧面:原本的黑色「字」被背景色(白)蓋掉", "\(pixel(out, 300, 25))")
+    report(isWhite(pixel(out, 285, 18)), "霧面:字的邊角也蓋掉(固定區不縮小)", "\(pixel(out, 285, 18))")
+    report(isWhite(pixel(out, 100, 25)), "霧面:固定區外不受影響")
 } else {
-    report(false, "Compositor 輸出")
+    report(false, "Compositor 霧面輸出")
+}
+
+let solid = Compositor()
+solid.maskStyle = .solid
+if let out = solid.render(buffer: buf, masks: [], covers: [], fixed: fixedPx) {
+    report(isBlack(pixel(out, 210, 5)), "黑色色塊:整塊實心黑(y 方向沒翻錯)", "\(pixel(out, 210, 5))")
+    report(isBlack(pixel(out, 390, 45)), "黑色色塊:右下角也是黑(固定區不縮小)", "\(pixel(out, 390, 45))")
+    report(isWhite(pixel(out, 100, 25)) && isWhite(pixel(out, 300, 150)), "黑色色塊:固定區外不受影響")
+} else {
+    report(false, "Compositor 黑色色塊輸出")
 }
 
 // MARK: - 全域快捷鍵

@@ -88,7 +88,12 @@ final class AppModel: ObservableObject {
     }
 
     @Published var status = "尚未開始"
-    @Published var running = false
+    @Published var running = false {
+        didSet {
+            guard running != oldValue else { return }
+            running ? statusPanel.show(model: self) : statusPanel.hide()
+        }
+    }
     /// 目前保護的對象,例如「Excel — 客戶名單.xlsx」或「整個螢幕」
     @Published var target: String?
     /// 「要保護視窗還是整個螢幕?」對話框
@@ -107,6 +112,12 @@ final class AppModel: ObservableObject {
     private let controls = ProtectionControls()
     private var gate: FrameGate?
     private var hotKey: GlobalHotKey?
+    /// 保護中的浮動狀態小窗(選單列圖示可能被瀏海藏住,這個一定看得到)
+    private let statusPanel = StatusPanelController()
+
+    func statusPanelNeedsFit() {
+        DispatchQueue.main.async { [statusPanel] in statusPanel.fit() }
+    }
 
     init() {
         controls.allowlist = Set(allowlist)

@@ -5,7 +5,7 @@ import Foundation
 ///
 /// 講者控制(B 加的,見 ProtectionControls):
 ///   • 暫停(緊急遮蔽):畫面立刻全黑,只顯示「畫面已暫停」;恢復時直接顯示最新一張已驗證的畫面
-///   • 在視窗上拖曳:新增固定遮蔽區(實心黑,不經過 OCR)
+///   • 在視窗上拖曳:新增固定遮蔽區(和遮蔽框同一種遮法,預設霧面;不經過 OCR)
 ///   • 按住 ⌥ 點一下:點到固定遮蔽區就刪掉它;點到遮蔽框就交給 AppModel 解除誤遮
 final class OutputPresenter: FramePresenting, @unchecked Sendable {
     private let compositor = Compositor()
@@ -113,7 +113,7 @@ final class OutputPresenter: FramePresenting, @unchecked Sendable {
     private func render(_ frame: CapturedFrame, masks: [CGRect], covers: [CGRect]) {
         let seq = lastLock.withLock { () -> Int in renderSeq += 1; return renderSeq }
         let fixed = controls?.fixedPixelRects(for: frame.size) ?? []
-        guard let image = compositor.render(buffer: frame.buffer, masks: masks, covers: covers + fixed) else { return }
+        guard let image = compositor.render(buffer: frame.buffer, masks: masks, covers: covers, fixed: fixed) else { return }
         DispatchQueue.main.async { [weak self] in
             // 晚算完的舊畫面不能蓋掉新畫面
             guard let self, seq > self.shownSeq else { return }
@@ -168,7 +168,7 @@ private final class ShareView: NSView {
         pausedLayer.isHidden = true
         layer?.addSublayer(pausedLayer)
 
-        dragLayer.fillColor = NSColor.black.withAlphaComponent(0.6).cgColor
+        dragLayer.fillColor = NSColor.white.withAlphaComponent(0.45).cgColor
         dragLayer.strokeColor = NSColor.systemYellow.cgColor
         dragLayer.lineWidth = 2
         dragLayer.lineDashPattern = [6, 4]
