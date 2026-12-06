@@ -98,6 +98,7 @@ private struct StatusPill: View {
 
             Menu {
                 Button("打開分享視窗") { openShareWindow() }
+                Button(model.shareFullScreen ? "分享視窗結束全螢幕" : "分享視窗全螢幕") { model.toggleShareFullScreen() }
                 if model.fixedRegionCount > 0 {
                     Button("清除固定遮蔽區(\(model.fixedRegionCount) 塊)") { model.clearFixedRegions() }
                 }

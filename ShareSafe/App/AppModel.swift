@@ -103,6 +103,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var paused = false
     /// 這次保護中畫了幾塊固定遮蔽區
     @Published private(set) var fixedRegionCount = 0
+    /// 分享視窗是否全螢幕
+    @Published private(set) var shareFullScreen = false
     /// 全域快捷鍵是否註冊成功(被別的 App 佔用時為 false,只能從選單列或主視窗按)
     @Published private(set) var hotKeyReady = false
 
@@ -124,6 +126,7 @@ final class AppModel: ObservableObject {
         presenter.controls = controls
         presenter.onRegionDrawn = { [weak self] r in self?.addFixedRegion(r) }
         presenter.onOptionClick = { [weak self] p, size in self?.optionClick(at: p, frameSize: size) }
+        presenter.onFullScreenChange = { [weak self] on in self?.shareFullScreen = on }
         hotKey = GlobalHotKey(keyCode: GlobalHotKey.panicKeyCode, modifiers: GlobalHotKey.panicModifiers) { [weak self] in
             MainActor.assumeIsolated { self?.togglePause() }
         }
@@ -228,6 +231,11 @@ final class AppModel: ObservableObject {
     /// 打開分享視窗(浮動小窗、選單列用),方便加固定遮蔽區或解除誤遮
     func showShareWindow() {
         presenter.bringToFront()
+    }
+
+    /// 分享視窗全螢幕 / 結束全螢幕:去掉 Meet 分享時會一起被拍到的標題列
+    func toggleShareFullScreen() {
+        presenter.toggleFullScreen()
     }
 
     /// 主畫面的視窗(ContentView 出現時登記)

@@ -34,7 +34,17 @@ struct ContentView: View {
                     Button("更換畫面…") { model.chooseContent() }
                     Button("停止保護") { Task { await model.stop() } }
                 }
-                Text("請在會議中分享「ShareSafe 分享視窗」。").font(.callout)
+                HStack {
+                    Text("請在會議中分享「ShareSafe 分享視窗」。").font(.callout)
+                    Spacer()
+                    Button {
+                        model.toggleShareFullScreen()
+                    } label: {
+                        Label(model.shareFullScreen ? "結束全螢幕" : "分享視窗全螢幕",
+                              systemImage: model.shareFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                    }
+                    .help("全螢幕時 Meet 只會分享畫面內容,不會拍到視窗上方的標題列")
+                }
 
                 HStack(spacing: 8) {
                     Button {
