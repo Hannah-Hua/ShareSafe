@@ -10,7 +10,7 @@ struct MenuBarContent: View {
         if model.running {
             Text(model.paused ? "已暫停畫面" : "正在保護:\(model.target ?? "")")
             Divider()
-            Button("打開分享視窗(加固定遮蔽區、解除誤遮)") { model.showShareWindow() }
+            Button("打開分享視窗") { model.showShareWindow() }
             Button(model.paused ? "恢復畫面" : "暫停畫面(緊急遮蔽)") { model.togglePause() }
                 .keyboardShortcut("b", modifiers: [.control, .option, .command])
             if model.fixedRegionCount > 0 {

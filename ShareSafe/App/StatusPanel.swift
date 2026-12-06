@@ -97,7 +97,7 @@ private struct StatusPill: View {
             .help(model.paused ? "恢復畫面(\(GlobalHotKey.panicDisplay))" : "暫停畫面,分享視窗立刻全黑(\(GlobalHotKey.panicDisplay))")
 
             Menu {
-                Button("打開分享視窗(加固定遮蔽區、解除誤遮)") { openShareWindow() }
+                Button("打開分享視窗") { openShareWindow() }
                 if model.fixedRegionCount > 0 {
                     Button("清除固定遮蔽區(\(model.fixedRegionCount) 塊)") { model.clearFixedRegions() }
                 }
