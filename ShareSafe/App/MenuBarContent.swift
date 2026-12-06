@@ -28,8 +28,7 @@ struct MenuBarContent: View {
         }
         Divider()
         Button("開啟 ShareSafe 主視窗") {
-            openWindow(id: "main")
-            NSApp.activate(ignoringOtherApps: true)
+            model.showMainWindow(open: openWindow)
         }
         SettingsLink { Text("設定…") }
             .keyboardShortcut(",")

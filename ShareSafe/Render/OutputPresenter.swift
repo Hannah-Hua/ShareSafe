@@ -64,10 +64,7 @@ final class OutputPresenter: FramePresenting, @unchecked Sendable {
     @MainActor
     func bringToFront() {
         guard let window else { return }
-        if window.isMiniaturized { window.deminiaturize(nil) }
-        window.orderFrontRegardless()
-        window.makeKey()
-        NSApp.activate(ignoringOtherApps: true)
+        window.bringToCurrentSpace()
     }
 
     /// 換了保護的內容(例如換視窗):同一個視窗改比例,不關掉,Meet 的分享才不會斷

@@ -230,6 +230,20 @@ final class AppModel: ObservableObject {
         presenter.bringToFront()
     }
 
+    /// 主畫面的視窗(ContentView 出現時登記)
+    weak var mainWindow: NSWindow?
+
+    /// 打開主畫面:開著(含縮到 Dock)就直接浮到目前桌面,不會再開一個;
+    /// 已經關掉才請 SwiftUI 開(主畫面是 Window 場景,SwiftUI 也只會有一個)
+    func showMainWindow(open: OpenWindowAction) {
+        if let w = mainWindow, w.isVisible || w.isMiniaturized {
+            w.bringToCurrentSpace()
+        } else {
+            open(id: "main")
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
     /// 緊急遮蔽:分享視窗立刻全黑,再按一次恢復
     func togglePause() {
         setPaused(!paused)

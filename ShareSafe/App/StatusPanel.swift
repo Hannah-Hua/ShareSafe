@@ -102,8 +102,7 @@ private struct StatusPill: View {
                     Button("清除固定遮蔽區(\(model.fixedRegionCount) 塊)") { model.clearFixedRegions() }
                 }
                 Button("開啟 ShareSafe 主視窗") {
-                    openWindow(id: "main")
-                    NSApp.activate(ignoringOtherApps: true)
+                    model.showMainWindow(open: openWindow)
                 }
                 Divider()
                 Button("停止保護") { Task { await model.stop() } }

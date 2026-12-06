@@ -72,6 +72,11 @@ struct ContentView: View {
         }
         .padding(20)
         .frame(minWidth: 520, minHeight: 200)
+        .background(WindowAccessor { window in
+            // 叫出來時跟到使用者目前的桌面,不切換桌面
+            window.collectionBehavior.insert(.moveToActiveSpace)
+            model.mainWindow = window
+        })
         .alert("要讓 ShareSafe 保護你的螢幕嗎?", isPresented: $model.askingMode) {
             Button("保護視窗") { model.pick(.window) }
             Button("保護整個螢幕") { model.pick(.display) }
@@ -80,6 +85,19 @@ struct ContentView: View {
             Text("你可以保護整個螢幕或視窗。遮好的畫面會出現在「ShareSafe 分享視窗」,請在會議中分享那個視窗。")
         }
     }
+}
+
+/// 取得 SwiftUI 視圖所在的 NSWindow(視圖放進視窗後呼叫一次)
+private struct WindowAccessor: NSViewRepresentable {
+    let onWindow: (NSWindow) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        DispatchQueue.main.async { [weak v] in if let w = v?.window { onWindow(w) } }
+        return v
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
 /// 設定頁(選單「ShareSafe → 設定…」或 ⌘,)。改完自動儲存,下次開始保護時套用。
