@@ -47,8 +47,8 @@ final class OutputPresenter: FramePresenting, @unchecked Sendable {
         w.title = "ShareSafe 分享視窗(請在 Meet 分享這個視窗)"
         w.contentView = view
         w.isReleasedWhenClosed = false
-        // 叫出來時跟到使用者目前的桌面(含別的 App 全螢幕的桌面),不把畫面切回原本的桌面
-        w.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        // 可以被拉進別的 App 的全螢幕畫面(拉進目前畫面見 NSWindow.bringToCurrentSpace)
+        w.collectionBehavior = [.fullScreenAuxiliary]
         w.center()
         w.makeKeyAndOrderFront(nil)
         window = w
