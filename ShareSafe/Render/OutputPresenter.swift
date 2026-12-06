@@ -56,6 +56,15 @@ final class OutputPresenter: FramePresenting, @unchecked Sendable {
 
     var isOpen: Bool { window != nil }
 
+    /// 把分享視窗叫到最前面(縮到 Dock 的也還原),讓使用者可以直接在上面框選或 ⌥ 點擊
+    @MainActor
+    func bringToFront() {
+        guard let window else { return }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
     /// 換了保護的內容(例如換視窗):同一個視窗改比例,不關掉,Meet 的分享才不會斷
     @MainActor
     func resize(for contentSize: CGSize) {

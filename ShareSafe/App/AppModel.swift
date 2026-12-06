@@ -225,6 +225,11 @@ final class AppModel: ObservableObject {
 
     // MARK: 講者控制
 
+    /// 打開分享視窗(浮動小窗、選單列用),方便加固定遮蔽區或解除誤遮
+    func showShareWindow() {
+        presenter.bringToFront()
+    }
+
     /// 緊急遮蔽:分享視窗立刻全黑,再按一次恢復
     func togglePause() {
         setPaused(!paused)
