@@ -43,6 +43,8 @@ enum SensitiveKind: String, Sendable {
 struct MaskBox: Sendable {
     let rect: CGRect
     let kind: SensitiveKind
+    /// 被遮住的那段字(OCR 讀到的原樣),給「點一下解除誤遮」用;只留在本機記憶體,不寫入任何檔案
+    var text: String = ""
 }
 
 /// 捲動位移估計結果(A 的 MotionEstimator 產出 → C 的 FrameGate 使用)

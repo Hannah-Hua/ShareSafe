@@ -2,6 +2,11 @@ import AppKit
 import Foundation
 
 /// 【負責人 A】輸出視窗:Google Meet 分享的就是這個視窗。
+///
+/// 講者控制(B 加的,見 ProtectionControls):
+///   • 暫停(緊急遮蔽):畫面立刻全黑,只顯示「畫面已暫停」;恢復時直接顯示最新一張已驗證的畫面
+///   • 在視窗上拖曳:新增固定遮蔽區(實心黑,不經過 OCR)
+///   • 按住 ⌥ 點一下:點到固定遮蔽區就刪掉它;點到遮蔽框就交給 AppModel 解除誤遮
 final class OutputPresenter: FramePresenting, @unchecked Sendable {
     private let compositor = Compositor()
 
@@ -10,18 +15,31 @@ final class OutputPresenter: FramePresenting, @unchecked Sendable {
         get { compositor.maskStyle }
         set { compositor.maskStyle = newValue }
     }
+    /// open() 之前設定
+    var controls: ProtectionControls?
+    /// 使用者在分享視窗上框選完一塊區域(比例座標,左上角原點)
+    var onRegionDrawn: (@MainActor (CGRect) -> Void)?
+    /// 使用者按住 ⌥ 點一下(畫面像素座標、畫面大小)
+    var onOptionClick: (@MainActor (CGPoint, CGSize) -> Void)?
+
     private var window: NSWindow?
-    private var contentLayerView: NSView?
+    private var shareView: ShareView?
+
+    // 最後一次送進來的畫面,給「改了固定遮蔽區 / 解除誤遮 / 取消暫停」時立刻重畫(畫面靜止時 FrameGate 不會再送)
+    private let lastLock = NSLock()
+    private var last: (frame: CapturedFrame, masks: [CGRect], covers: [CGRect])?
+    private var renderSeq = 0
+    // 以下只在主執行緒存取
+    private var shownSeq = 0
+    private var lastImage: CGImage?
 
     /// size 為被保護內容的大小(點);視窗會等比縮到螢幕放得下,畫面本身解析度不變
     @MainActor
     func open(size contentSize: CGSize) {
         close()
         let size = Self.fitted(contentSize)
-        let view = NSView(frame: NSRect(origin: .zero, size: size))
-        view.wantsLayer = true
-        view.layer?.backgroundColor = NSColor.black.cgColor     // 第一張驗證完成前一律全黑(fail-closed)
-        view.layer?.contentsGravity = .resizeAspect
+        let view = ShareView(frame: NSRect(origin: .zero, size: size))
+        view.presenter = self
 
         let w = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                          styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -32,7 +50,8 @@ final class OutputPresenter: FramePresenting, @unchecked Sendable {
         w.center()
         w.makeKeyAndOrderFront(nil)
         window = w
-        contentLayerView = view
+        shareView = view
+        view.showPaused(controls?.paused ?? false)
     }
 
     var isOpen: Bool { window != nil }
@@ -56,13 +75,151 @@ final class OutputPresenter: FramePresenting, @unchecked Sendable {
     func close() {
         window?.close()
         window = nil
-        contentLayerView = nil
+        shareView = nil
+        lastLock.withLock { last = nil }
+        lastImage = nil
     }
 
     func present(_ frame: CapturedFrame, masks: [CGRect], covers: [CGRect]) {
-        guard let image = compositor.render(buffer: frame.buffer, masks: masks, covers: covers) else { return }
+        lastLock.withLock { last = (frame, masks, covers) }
+        render(frame, masks: masks, covers: covers)
+    }
+
+    /// 用最後一張畫面重畫。dropping:要從遮蔽框裡拿掉的位置(剛解除的誤遮)
+    @MainActor
+    func refresh(dropping: [CGRect] = []) {
+        guard let snap = lastLock.withLock({ () -> (frame: CapturedFrame, masks: [CGRect], covers: [CGRect])? in
+            guard var l = last else { return nil }
+            if !dropping.isEmpty { l.masks.removeAll { dropping.contains($0) } }
+            last = l
+            return l
+        }) else { return }
+        DispatchQueue.global(qos: .userInteractive).async { [self] in
+            render(snap.frame, masks: snap.masks, covers: snap.covers)
+        }
+    }
+
+    /// 暫停 / 恢復(緊急遮蔽)。暫停時 Compositor 照常算,只是不顯示;恢復時直接顯示最新的那張
+    @MainActor
+    func setPaused(_ paused: Bool) {
+        controls?.paused = paused
+        shareView?.showPaused(paused)
+        if !paused, let lastImage { shareView?.layer?.contents = lastImage }
+    }
+
+    /// 現在畫面的像素大小(還沒有畫面時 nil)
+    var frameSize: CGSize? { lastLock.withLock { last?.frame.size } }
+
+    private func render(_ frame: CapturedFrame, masks: [CGRect], covers: [CGRect]) {
+        let seq = lastLock.withLock { () -> Int in renderSeq += 1; return renderSeq }
+        let fixed = controls?.fixedPixelRects(for: frame.size) ?? []
+        guard let image = compositor.render(buffer: frame.buffer, masks: masks, covers: covers + fixed) else { return }
         DispatchQueue.main.async { [weak self] in
-            self?.contentLayerView?.layer?.contents = image
+            // 晚算完的舊畫面不能蓋掉新畫面
+            guard let self, seq > self.shownSeq else { return }
+            self.shownSeq = seq
+            self.lastImage = image
+            if !(self.controls?.paused ?? false) { self.shareView?.layer?.contents = image }
+        }
+    }
+
+    // MARK: 滑鼠
+
+    @MainActor
+    fileprivate func regionDrawn(from a: CGPoint, to b: CGPoint, in view: NSView) {
+        guard let size = frameSize,
+              let p = ProtectionControls.clampedPixelPoint(viewPoint: a, viewSize: view.bounds.size, imageSize: size),
+              let q = ProtectionControls.clampedPixelPoint(viewPoint: b, viewSize: view.bounds.size, imageSize: size)
+        else { return }
+        let px = CGRect(x: min(p.x, q.x), y: min(p.y, q.y), width: abs(p.x - q.x), height: abs(p.y - q.y))
+        onRegionDrawn?(ProtectionControls.toUnit(px, size: size))
+    }
+
+    @MainActor
+    fileprivate func optionClicked(at p: CGPoint, in view: NSView) {
+        guard let size = frameSize,
+              let px = ProtectionControls.pixelPoint(viewPoint: p, viewSize: view.bounds.size, imageSize: size)
+        else { return }
+        onOptionClick?(px, size)
+    }
+}
+
+/// 分享視窗的內容:顯示合成後的畫面、暫停提示、拖曳中的框
+private final class ShareView: NSView {
+    weak var presenter: OutputPresenter?
+    private let pausedLayer = CATextLayer()
+    private let dragLayer = CAShapeLayer()
+    private var dragStart: CGPoint?
+    /// 拖曳距離小於這個值(點)當成點一下
+    private static let minDrag: CGFloat = 6
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.cgColor     // 第一張驗證完成前一律全黑(fail-closed)
+        layer?.contentsGravity = .resizeAspect
+
+        pausedLayer.string = "畫面已暫停"
+        pausedLayer.font = NSFont.systemFont(ofSize: 0, weight: .semibold)
+        pausedLayer.fontSize = 22
+        pausedLayer.foregroundColor = NSColor(white: 0.6, alpha: 1).cgColor
+        pausedLayer.alignmentMode = .center
+        pausedLayer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
+        pausedLayer.isHidden = true
+        layer?.addSublayer(pausedLayer)
+
+        dragLayer.fillColor = NSColor.black.withAlphaComponent(0.6).cgColor
+        dragLayer.strokeColor = NSColor.systemYellow.cgColor
+        dragLayer.lineWidth = 2
+        dragLayer.lineDashPattern = [6, 4]
+        dragLayer.isHidden = true
+        layer?.addSublayer(dragLayer)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        pausedLayer.frame = CGRect(x: 0, y: bounds.midY - 16, width: bounds.width, height: 32)
+        CATransaction.commit()
+    }
+
+    func showPaused(_ paused: Bool) {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        if paused { layer?.contents = nil }
+        pausedLayer.isHidden = !paused
+        CATransaction.commit()
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .crosshair)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        dragStart = convert(event.locationInWindow, from: nil)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let start = dragStart else { return }
+        let p = convert(event.locationInWindow, from: nil)
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        dragLayer.path = CGPath(rect: CGRect(x: min(start.x, p.x), y: min(start.y, p.y),
+                                             width: abs(p.x - start.x), height: abs(p.y - start.y)), transform: nil)
+        dragLayer.isHidden = false
+        CATransaction.commit()
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        defer { dragStart = nil; dragLayer.isHidden = true }
+        guard let start = dragStart else { return }
+        let end = convert(event.locationInWindow, from: nil)
+        if abs(end.x - start.x) >= Self.minDrag || abs(end.y - start.y) >= Self.minDrag {
+            presenter?.regionDrawn(from: start, to: end, in: self)
+        } else if event.modifierFlags.contains(.option) {
+            presenter?.optionClicked(at: end, in: self)
         }
     }
 }

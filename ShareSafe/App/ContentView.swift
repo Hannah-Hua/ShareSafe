@@ -34,6 +34,29 @@ struct ContentView: View {
                     Button("停止保護") { Task { await model.stop() } }
                 }
                 Text("請在會議中分享「ShareSafe 分享視窗」。").font(.callout)
+
+                HStack(spacing: 8) {
+                    Button {
+                        model.togglePause()
+                    } label: {
+                        Label(model.paused ? "恢復畫面" : "暫停畫面", systemImage: model.paused ? "play.fill" : "pause.fill")
+                    }
+                    .tint(model.paused ? .green : .red)
+                    .buttonStyle(.borderedProminent)
+                    Text(model.hotKeyReady ? "隨時按 \(GlobalHotKey.panicDisplay) 也可以,分享視窗會立刻全黑"
+                                           : "快捷鍵 \(GlobalHotKey.panicDisplay) 被其他 App 佔用,請用這個按鈕或選單列")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    if model.fixedRegionCount > 0 {
+                        Button("清除固定遮蔽區(\(model.fixedRegionCount))") { model.clearFixedRegions() }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Label("在分享視窗上拖曳:這塊一律遮住(不靠文字辨識)", systemImage: "rectangle.dashed")
+                    Label("按住 ⌥ 點遮蔽框:解除誤遮;點固定遮蔽區:刪除它", systemImage: "option")
+                }
+                .font(.caption).foregroundStyle(.secondary)
             } else {
                 Button {
                     model.chooseContent()
@@ -48,7 +71,7 @@ struct ContentView: View {
             Spacer(minLength: 0)
         }
         .padding(20)
-        .frame(minWidth: 420, minHeight: 200)
+        .frame(minWidth: 520, minHeight: 200)
         .alert("要讓 ShareSafe 保護你的螢幕嗎?", isPresented: $model.askingMode) {
             Button("保護視窗") { model.pick(.window) }
             Button("保護整個螢幕") { model.pick(.display) }
@@ -137,6 +160,37 @@ struct SettingsView: View {
                 Text("開啟後,字典裡的詞一出現在畫面上就會遮住。點選字典可以看完整內容並新增、修改。")
                     .font(.caption).foregroundStyle(.secondary)
             }
+
+            Section {
+                Toggle(isOn: $model.hideNotifications) {
+                    Text("保護整個螢幕時隱藏通知")
+                    Text("LINE、Slack、Email 等通知跳出來時,分享畫面上看不到")
+                }
+                if model.allowlist.isEmpty {
+                    Text("還沒有解除過的字。保護中在分享視窗按住 ⌥ 點遮蔽框,就會加到這裡。")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    ForEach(model.allowlist, id: \.self) { text in
+                        HStack {
+                            Text(text).textSelection(.enabled)
+                            Spacer()
+                            Button {
+                                model.removeAllowed(text)
+                            } label: {
+                                Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.borderless)
+                            .help("恢復遮蔽這段字")
+                        }
+                    }
+                }
+            } header: {
+                Text("分享中")
+            } footer: {
+                Text("不遮清單:這些字即使被偵測到也不會遮住,不分大小寫、忽略空白。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .disabled(model.running)
 
             Section {
                 ForEach(model.keywordList.indices, id: \.self) { i in

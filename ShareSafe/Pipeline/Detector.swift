@@ -82,7 +82,8 @@ struct Detector: Detecting {
                     let hi = target.distance(from: target.startIndex, to: r.upperBound)
                     let a = text.index(text.startIndex, offsetBy: lo)
                     let b = text.index(text.startIndex, offsetBy: hi)
-                    out.append(MaskBox(rect: line.subrect(a..<b).insetBy(dx: -padding, dy: -padding), kind: rule.kind))
+                    out.append(MaskBox(rect: line.subrect(a..<b).insetBy(dx: -padding, dy: -padding), kind: rule.kind,
+                                       text: String(text[a..<b])))
                 }
             }
 
@@ -97,14 +98,16 @@ struct Detector: Detecting {
                     let hi = folded.distance(from: folded.startIndex, to: r.upperBound)
                     let a = text.index(text.startIndex, offsetBy: lo)
                     let b = text.index(text.startIndex, offsetBy: hi)
-                    out.append(MaskBox(rect: line.subrect(a..<b).insetBy(dx: -padding, dy: -padding), kind: .keyword))
+                    out.append(MaskBox(rect: line.subrect(a..<b).insetBy(dx: -padding, dy: -padding), kind: .keyword,
+                                       text: String(text[a..<b])))
                     searchRange = r.upperBound..<folded.endIndex
                 }
             }
 
             for matcher in dictionaryMatchers {
                 for r in matcher.ranges(in: text) {
-                    out.append(MaskBox(rect: line.subrect(r).insetBy(dx: -padding, dy: -padding), kind: .dictionary))
+                    out.append(MaskBox(rect: line.subrect(r).insetBy(dx: -padding, dy: -padding), kind: .dictionary,
+                                       text: String(text[r])))
                 }
             }
         }
