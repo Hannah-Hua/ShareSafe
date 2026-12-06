@@ -74,13 +74,20 @@ struct ContentView: View {
             Spacer(minLength: 0)
         }
         .padding(20)
-        // 固定寬度:長的說明文字自動換行,視窗不會被撐寬
-        .frame(width: 600)
-        .frame(minHeight: 200)
+        // 預設寬 600(見 ShareSafeApp 的 defaultSize),可以拉寬拉窄,最窄 400;長的說明文字自動換行
+        .frame(minWidth: 400, maxWidth: .infinity, minHeight: 200, maxHeight: .infinity, alignment: .topLeading)
         .background(WindowAccessor { window in
             // 叫出來時跟到使用者目前的桌面,不切換桌面
             window.collectionBehavior.insert(.moveToActiveSpace)
             model.mainWindow = window
+            // 系統會記住上次的視窗大小,優先於 defaultSize;舊版存的大小(太寬或太窄)只在這版第一次開啟時重設成寬 600,
+            // 之後使用者自己調的大小照常記住
+            let key = "mainWindowWidthReset600"
+            if !UserDefaults.standard.bool(forKey: key) {
+                UserDefaults.standard.set(true, forKey: key)
+                let height = max(window.contentLayoutRect.height, window.contentView?.fittingSize.height ?? 0)
+                window.setContentSize(NSSize(width: 600, height: height))
+            }
         })
         .alert("要讓 ShareSafe 保護你的螢幕嗎?", isPresented: $model.askingMode) {
             Button("保護視窗") { model.pick(.window) }

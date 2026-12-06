@@ -9,7 +9,9 @@ struct ShareSafeApp: App {
         Window("ShareSafe", id: "main") {
             ContentView().environmentObject(model)
         }
-        .windowResizability(.contentSize)
+        .defaultSize(width: 600, height: 260)
+        // 可以調整大小,只限制不能小於內容需要的最小尺寸
+        .windowResizability(.contentMinSize)
 
         Settings {
             SettingsView().environmentObject(model)
