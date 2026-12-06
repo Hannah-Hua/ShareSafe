@@ -17,6 +17,7 @@ struct ContentView: View {
 
             Text("分享畫面時,自動遮住 Email、電話、身分證字號等敏感資料,可在設定調整。")
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
 
             if !model.hasPermission {
                 HStack {
@@ -46,10 +47,10 @@ struct ContentView: View {
                     Text(model.hotKeyReady ? "隨時按 \(GlobalHotKey.panicDisplay) 也可以,分享視窗會立刻全黑"
                                            : "快捷鍵 \(GlobalHotKey.panicDisplay) 被其他 App 佔用,請用這個按鈕或選單列")
                         .font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    if model.fixedRegionCount > 0 {
-                        Button("清除固定遮蔽區(\(model.fixedRegionCount))") { model.clearFixedRegions() }
-                    }
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if model.fixedRegionCount > 0 {
+                    Button("清除固定遮蔽區(\(model.fixedRegionCount))") { model.clearFixedRegions() }
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
@@ -57,6 +58,7 @@ struct ContentView: View {
                     Label("按住 ⌥ 點遮蔽框:解除誤遮;點固定遮蔽區:刪除它", systemImage: "option")
                 }
                 .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             } else {
                 Button {
                     model.chooseContent()
@@ -68,10 +70,13 @@ struct ContentView: View {
             }
 
             Text(model.status).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(20)
-        .frame(minWidth: 520, minHeight: 200)
+        // 固定寬度:長的說明文字自動換行,視窗不會被撐寬
+        .frame(width: 400)
+        .frame(minHeight: 200)
         .background(WindowAccessor { window in
             // 叫出來時跟到使用者目前的桌面,不切換桌面
             window.collectionBehavior.insert(.moveToActiveSpace)
