@@ -20,11 +20,17 @@ final class CaptureService: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
 
     // MARK: 選定的內容
 
+    /// 通知橫幅(右上角跳出的 LINE、Slack、Email 通知)與系統通知對話框是這兩個系統程式畫的
+    static let notificationBundleIDs: Set<String> = ["com.apple.notificationcenterui", "com.apple.UserNotificationCenter"]
+
     /// 系統選擇器選「整個螢幕」時,改成「同一個螢幕、但排除 ShareSafe 自己的視窗」,
-    /// 否則分享視窗會拍到自己,變成無限鏡像。選視窗時原樣使用。
-    static func protectedFilter(from picked: SCContentFilter) async throws -> SCContentFilter {
+    /// 否則分享視窗會拍到自己,變成無限鏡像。選視窗時原樣使用(單一視窗擷取本來就拍不到通知)。
+    /// hideNotifications:一併排除通知中心,通知跳出來時分享畫面上看到的是它後面的內容。
+    /// 以 App 為單位排除,之後才跳出的通知也會被排除。
+    static func protectedFilter(from picked: SCContentFilter, hideNotifications: Bool = true) async throws -> SCContentFilter {
         guard picked.style == .display else { return picked }
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        // 通知中心平常沒有顯示中的視窗,要列出所有 App 才找得到它
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         var display: SCDisplay?
         if #available(macOS 15.2, *), let id = picked.includedDisplays.first?.displayID {
             display = content.displays.first { $0.displayID == id }
@@ -34,8 +40,10 @@ final class CaptureService: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
             ?? content.displays.first { CGFloat($0.width) == size.width && CGFloat($0.height) == size.height }
             ?? content.displays.first
         guard let display else { throw CaptureError.noDisplay }
-        let me = content.applications.filter { $0.bundleIdentifier == Bundle.main.bundleIdentifier }
-        return SCContentFilter(display: display, excludingApplications: me, exceptingWindows: [])
+        var excluded: Set<String> = [Bundle.main.bundleIdentifier ?? ""]
+        if hideNotifications { excluded.formUnion(notificationBundleIDs) }
+        let apps = content.applications.filter { excluded.contains($0.bundleIdentifier) }
+        return SCContentFilter(display: display, excludingApplications: apps, exceptingWindows: [])
     }
 
     /// 給使用者看的名稱,例如「Excel — 客戶名單.xlsx」或「整個螢幕」

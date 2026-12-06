@@ -71,24 +71,64 @@ final class AppModel: ObservableObject {
         dictionaryEdits[id] = nil
     }
 
+    /// 不遮清單:使用者在分享視窗按住 ⌥ 點遮蔽框解除的字(存原樣,顯示用;比對時忽略大小寫與空白)
+    @Published var allowlist: [String] = defaults.stringArray(forKey: "allowlist") ?? [] {
+        didSet {
+            Self.defaults.set(allowlist, forKey: "allowlist")
+            controls.allowlist = Set(allowlist)
+        }
+    }
+    /// 保護整個螢幕時隱藏通知,預設開
+    @Published var hideNotifications: Bool = defaults.object(forKey: "hideNotifications") as? Bool ?? true {
+        didSet { Self.defaults.set(hideNotifications, forKey: "hideNotifications") }
+    }
+
     var keywords: [String] {
         keywordList.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
     @Published var status = "尚未開始"
-    @Published var running = false
+    @Published var running = false {
+        didSet {
+            guard running != oldValue else { return }
+            running ? statusPanel.show(model: self) : statusPanel.hide()
+        }
+    }
     /// 目前保護的對象,例如「Excel — 客戶名單.xlsx」或「整個螢幕」
     @Published var target: String?
     /// 「要保護視窗還是整個螢幕?」對話框
     @Published var askingMode = false
     @Published var hasPermission = CGPreflightScreenCaptureAccess()
+    /// 緊急遮蔽中(分享視窗全黑)
+    @Published private(set) var paused = false
+    /// 這次保護中畫了幾塊固定遮蔽區
+    @Published private(set) var fixedRegionCount = 0
+    /// 全域快捷鍵是否註冊成功(被別的 App 佔用時為 false,只能從選單列或主視窗按)
+    @Published private(set) var hotKeyReady = false
 
     private let capture = CaptureService()
     private let presenter = OutputPresenter()
     private let picker = SharingPicker()
+    private let controls = ProtectionControls()
     private var gate: FrameGate?
+    private var hotKey: GlobalHotKey?
+    /// 保護中的浮動狀態小窗(選單列圖示可能被瀏海藏住,這個一定看得到)
+    private let statusPanel = StatusPanelController()
+
+    func statusPanelNeedsFit() {
+        DispatchQueue.main.async { [statusPanel] in statusPanel.fit() }
+    }
 
     init() {
+        controls.allowlist = Set(allowlist)
+        presenter.controls = controls
+        presenter.onRegionDrawn = { [weak self] r in self?.addFixedRegion(r) }
+        presenter.onOptionClick = { [weak self] p, size in self?.optionClick(at: p, frameSize: size) }
+        hotKey = GlobalHotKey(keyCode: GlobalHotKey.panicKeyCode, modifiers: GlobalHotKey.panicModifiers) { [weak self] in
+            MainActor.assumeIsolated { self?.togglePause() }
+        }
+        hotKeyReady = hotKey != nil
+
         picker.onPick = { [weak self] filter in Task { await self?.apply(filter) } }
         picker.onCancel = { [weak self] in
             guard let self, !self.running else { return }
@@ -115,9 +155,12 @@ final class AppModel: ObservableObject {
 
     private func apply(_ picked: SCContentFilter) async {
         do {
-            let filter = try await CaptureService.protectedFilter(from: picked)
+            let filter = try await CaptureService.protectedFilter(from: picked, hideNotifications: hideNotifications)
             let name = CaptureService.describe(picked)
             if running {
+                // 換了保護對象,舊的固定遮蔽區位置對不上新畫面,清掉
+                clearFixedRegions()
+                controls.clearRecent()
                 try await capture.update(filter: filter)
                 presenter.resize(for: picked.contentRect.size)
                 target = name
@@ -135,8 +178,10 @@ final class AppModel: ObservableObject {
     private func start(filter: SCContentFilter, size: CGSize, name: String) async throws {
         let metrics = MetricsLogger()
         let gate = FrameGate(ocr: OCRService(),
-                             detector: Detector(keywords: keywords, enabledKinds: enabledKinds,
-                                                dictionaries: ExtensionDictionary.named(enabledDictionaries).map(dictionary)),
+                             detector: ControlledDetector(
+                                base: Detector(keywords: keywords, enabledKinds: enabledKinds,
+                                               dictionaries: ExtensionDictionary.named(enabledDictionaries).map(dictionary)),
+                                controls: controls),
                              presenter: presenter,
                              metrics: metrics)
         self.gate = gate
@@ -172,6 +217,57 @@ final class AppModel: ObservableObject {
         gate = nil
         running = false
         target = nil
+        setPaused(false)
+        clearFixedRegions()
+        controls.clearRecent()
         status = "已停止"
+    }
+
+    // MARK: 講者控制
+
+    /// 緊急遮蔽:分享視窗立刻全黑,再按一次恢復
+    func togglePause() {
+        setPaused(!paused)
+    }
+
+    func setPaused(_ on: Bool) {
+        paused = on
+        presenter.setPaused(on)
+        if running { status = on ? "已暫停畫面(再按 \(GlobalHotKey.panicDisplay) 恢復)" : "執行中" }
+    }
+
+    func addFixedRegion(_ unit: CGRect) {
+        controls.addFixedRegion(unit)
+        fixedRegionCount = controls.fixedRegions.count
+        presenter.refresh()
+    }
+
+    func clearFixedRegions() {
+        controls.fixedRegions = []
+        fixedRegionCount = 0
+        presenter.refresh()
+    }
+
+    /// 分享視窗上按住 ⌥ 點一下:點到固定遮蔽區 → 刪掉它;點到遮蔽框 → 那段字加入不遮清單
+    private func optionClick(at p: CGPoint, frameSize: CGSize) {
+        let unit = CGPoint(x: p.x / frameSize.width, y: p.y / frameSize.height)
+        if let i = controls.fixedIndex(at: unit) {
+            controls.removeFixedRegion(at: i)
+            fixedRegionCount = controls.fixedRegions.count
+            presenter.refresh()
+            status = "已刪除一塊固定遮蔽區"
+            return
+        }
+        guard let box = controls.box(at: p) else { return }
+        let text = box.text.trimmingCharacters(in: .whitespaces)
+        if !allowlist.contains(where: { ProtectionControls.key($0) == ProtectionControls.key(text) }) {
+            allowlist.append(text)
+        }
+        presenter.refresh(dropping: controls.rects(matching: text))
+        status = "已解除遮蔽:\(text)(可在設定的「不遮清單」移除)"
+    }
+
+    func removeAllowed(_ text: String) {
+        allowlist.removeAll { $0 == text }
     }
 }
