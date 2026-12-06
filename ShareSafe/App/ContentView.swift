@@ -75,7 +75,7 @@ struct ContentView: View {
         }
         .padding(20)
         // 固定寬度:長的說明文字自動換行,視窗不會被撐寬
-        .frame(width: 400)
+        .frame(width: 600)
         .frame(minHeight: 200)
         .background(WindowAccessor { window in
             // 叫出來時跟到使用者目前的桌面,不切換桌面
