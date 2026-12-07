@@ -17,6 +17,7 @@ struct ContentView: View {
 
             Text("分享畫面時,自動遮住 Email、電話、身分證字號等敏感資料,可在設定調整。")
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
 
             if !model.hasPermission {
                 HStack {
@@ -33,7 +34,17 @@ struct ContentView: View {
                     Button("更換畫面…") { model.chooseContent() }
                     Button("停止保護") { Task { await model.stop() } }
                 }
-                Text("請在會議中分享「ShareSafe 分享視窗」。").font(.callout)
+                HStack {
+                    Text("請在會議中分享「ShareSafe 分享視窗」。").font(.callout)
+                    Spacer()
+                    Button {
+                        model.toggleShareFullScreen()
+                    } label: {
+                        Label(model.shareFullScreen ? "結束全螢幕" : "分享視窗全螢幕",
+                              systemImage: model.shareFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                    }
+                    .help("全螢幕時 Meet 只會分享畫面內容,不會拍到視窗上方的標題列")
+                }
 
                 HStack(spacing: 8) {
                     Button {
@@ -46,10 +57,10 @@ struct ContentView: View {
                     Text(model.hotKeyReady ? "隨時按 \(GlobalHotKey.panicDisplay) 也可以,分享視窗會立刻全黑"
                                            : "快捷鍵 \(GlobalHotKey.panicDisplay) 被其他 App 佔用,請用這個按鈕或選單列")
                         .font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    if model.fixedRegionCount > 0 {
-                        Button("清除固定遮蔽區(\(model.fixedRegionCount))") { model.clearFixedRegions() }
-                    }
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if model.fixedRegionCount > 0 {
+                    Button("清除固定遮蔽區(\(model.fixedRegionCount))") { model.clearFixedRegions() }
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
@@ -57,6 +68,7 @@ struct ContentView: View {
                     Label("按住 ⌥ 點遮蔽框:解除誤遮;點固定遮蔽區:刪除它", systemImage: "option")
                 }
                 .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             } else {
                 Button {
                     model.chooseContent()
@@ -68,10 +80,23 @@ struct ContentView: View {
             }
 
             Text(model.status).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(20)
-        .frame(minWidth: 520, minHeight: 200)
+        // 預設寬 600(見 ShareSafeApp 的 defaultSize),可以拉寬拉窄,最窄 400;長的說明文字自動換行
+        .frame(minWidth: 400, maxWidth: .infinity, minHeight: 200, maxHeight: .infinity, alignment: .topLeading)
+        .background(WindowAccessor { window in
+            model.mainWindow = window
+            // 系統會記住上次的視窗大小,優先於 defaultSize;舊版存的大小(太寬或太窄)只在這版第一次開啟時重設成寬 600,
+            // 之後使用者自己調的大小照常記住
+            let key = "mainWindowWidthReset600"
+            if !UserDefaults.standard.bool(forKey: key) {
+                UserDefaults.standard.set(true, forKey: key)
+                let height = max(window.contentLayoutRect.height, window.contentView?.fittingSize.height ?? 0)
+                window.setContentSize(NSSize(width: 600, height: height))
+            }
+        })
         .alert("要讓 ShareSafe 保護你的螢幕嗎?", isPresented: $model.askingMode) {
             Button("保護視窗") { model.pick(.window) }
             Button("保護整個螢幕") { model.pick(.display) }
@@ -80,6 +105,19 @@ struct ContentView: View {
             Text("你可以保護整個螢幕或視窗。遮好的畫面會出現在「ShareSafe 分享視窗」,請在會議中分享那個視窗。")
         }
     }
+}
+
+/// 取得 SwiftUI 視圖所在的 NSWindow(視圖放進視窗後呼叫一次)
+private struct WindowAccessor: NSViewRepresentable {
+    let onWindow: (NSWindow) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        DispatchQueue.main.async { [weak v] in if let w = v?.window { onWindow(w) } }
+        return v
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
 /// 設定頁(選單「ShareSafe → 設定…」或 ⌘,)。改完自動儲存,下次開始保護時套用。

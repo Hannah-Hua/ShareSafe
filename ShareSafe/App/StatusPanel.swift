@@ -58,25 +58,35 @@ final class StatusPanelController {
     }
 }
 
-/// 小窗內容:狀態燈 + 保護對象 + 暫停鈕 + 更多
+/// 小窗內容:狀態燈 + 保護對象 + 暫停鈕 + 更多。點狀態文字打開分享視窗
 private struct StatusPill: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.openWindow) private var openWindow
+    /// 點小窗後短暫顯示操作提示
+    @State private var showHint = false
+    @State private var hintTask: Task<Void, Never>?
 
     var body: some View {
         HStack(spacing: 8) {
             Circle()
                 .fill(model.paused ? Color.orange : Color.green)
                 .frame(width: 8, height: 8)
+            // 點這一區(狀態文字)打開分享視窗;拖曳一樣可以移動小窗
             VStack(alignment: .leading, spacing: 0) {
                 Text(model.paused ? "已暫停畫面" : "ShareSafe 保護中")
                     .font(.system(size: 12, weight: .semibold))
-                if let target = model.target, !model.paused {
+                if showHint {
+                    Text("拖曳:固定遮蔽 · ⌥ 點:解除/刪除")
+                        .font(.system(size: 10)).foregroundStyle(.secondary)
+                } else if let target = model.target, !model.paused {
                     Text(target).font(.system(size: 10)).foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.middle)
                         .frame(maxWidth: 170, alignment: .leading)
                 }
             }
+            .contentShape(Rectangle())
+            .onTapGesture { openShareWindow() }
+            .help("點一下打開分享視窗:在上面拖曳新增固定遮蔽區,按住 ⌥ 點遮蔽框解除誤遮")
             Button {
                 model.togglePause()
             } label: {
@@ -87,12 +97,13 @@ private struct StatusPill: View {
             .help(model.paused ? "恢復畫面(\(GlobalHotKey.panicDisplay))" : "暫停畫面,分享視窗立刻全黑(\(GlobalHotKey.panicDisplay))")
 
             Menu {
+                Button("打開分享視窗") { openShareWindow() }
+                Button(model.shareFullScreen ? "分享視窗結束全螢幕" : "分享視窗全螢幕") { model.toggleShareFullScreen() }
                 if model.fixedRegionCount > 0 {
                     Button("清除固定遮蔽區(\(model.fixedRegionCount) 塊)") { model.clearFixedRegions() }
                 }
                 Button("開啟 ShareSafe 主視窗") {
-                    openWindow(id: "main")
-                    NSApp.activate(ignoringOtherApps: true)
+                    model.showMainWindow(open: openWindow)
                 }
                 Divider()
                 Button("停止保護") { Task { await model.stop() } }
@@ -109,6 +120,17 @@ private struct StatusPill: View {
         .overlay(Capsule().strokeBorder(.white.opacity(0.15)))
         .fixedSize()
         .onChange(of: model.paused) { _, _ in model.statusPanelNeedsFit() }
+        .onChange(of: showHint) { _, _ in model.statusPanelNeedsFit() }
         .onChange(of: model.target) { _, _ in model.statusPanelNeedsFit() }
+    }
+
+    private func openShareWindow() {
+        model.showShareWindow()
+        hintTask?.cancel()
+        showHint = true
+        hintTask = Task {
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled { showHint = false }
+        }
     }
 }

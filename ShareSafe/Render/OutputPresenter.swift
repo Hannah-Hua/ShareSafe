@@ -21,6 +21,9 @@ final class OutputPresenter: FramePresenting, @unchecked Sendable {
     var onRegionDrawn: (@MainActor (CGRect) -> Void)?
     /// 使用者按住 ⌥ 點一下(畫面像素座標、畫面大小)
     var onOptionClick: (@MainActor (CGPoint, CGSize) -> Void)?
+    /// 分享視窗進入 / 離開全螢幕(包含使用者按視窗左上角綠色按鈕)
+    var onFullScreenChange: (@MainActor (Bool) -> Void)?
+    private var fullScreenObservers: [NSObjectProtocol] = []
 
     private var window: NSWindow?
     private var shareView: ShareView?
@@ -47,7 +50,14 @@ final class OutputPresenter: FramePresenting, @unchecked Sendable {
         w.title = "ShareSafe 分享視窗(請在 Meet 分享這個視窗)"
         w.contentView = view
         w.isReleasedWhenClosed = false
+        // 可以全螢幕:Meet 分享單一視窗時會連標題列一起拍,全螢幕就只剩畫面內容
+        w.collectionBehavior = [.fullScreenPrimary]
         w.center()
+        fullScreenObservers = [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: w, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.onFullScreenChange?(name == NSWindow.didEnterFullScreenNotification) }
+            }
+        }
         w.makeKeyAndOrderFront(nil)
         window = w
         shareView = view
@@ -55,6 +65,13 @@ final class OutputPresenter: FramePresenting, @unchecked Sendable {
     }
 
     var isOpen: Bool { window != nil }
+
+    /// 把分享視窗叫到最前面(縮到 Dock 的也還原),讓使用者可以直接在上面框選或 ⌥ 點擊
+    @MainActor
+    func bringToFront() {
+        guard let window else { return }
+        window.bringToFront()
+    }
 
     /// 換了保護的內容(例如換視窗):同一個視窗改比例,不關掉,Meet 的分享才不會斷
     @MainActor
@@ -71,8 +88,21 @@ final class OutputPresenter: FramePresenting, @unchecked Sendable {
         return CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
     }
 
+    var isFullScreen: Bool { window?.styleMask.contains(.fullScreen) ?? false }
+
+    /// 分享視窗切換全螢幕(全螢幕時佔一個獨立的桌面,Meet 照樣分享得到)
+    @MainActor
+    func toggleFullScreen() {
+        guard let window else { return }
+        window.bringToFront()
+        window.toggleFullScreen(nil)
+    }
+
     @MainActor
     func close() {
+        fullScreenObservers.forEach(NotificationCenter.default.removeObserver)
+        fullScreenObservers = []
+        if isFullScreen { onFullScreenChange?(false) }
         window?.close()
         window = nil
         shareView = nil
